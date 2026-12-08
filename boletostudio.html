@@ -1,0 +1,2040 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BoletiaX - Trazador de Sectores y Boletería Interactiva</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- PDF.js (para planos subidos como PDF por el organizer) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+        if (window['pdfjsLib']) {
+            window['pdfjsLib'].GlobalWorkerOptions.workerSrc =
+                'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+    </script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Plus Jakarta Sans', 'sans-serif'],
+                    },
+                    colors: {
+                        stage: '#ffb703',
+                        occupied: '#475569',
+                        selected: '#f43f5e'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 4px;
+        }
+        
+        .seat {
+            transition: transform 0.15s ease-in-out, filter 0.15s ease-in-out;
+            cursor: default !important;
+            user-select: none;
+        }
+        .seat:hover:not(.occupied) {
+            transform: scale(1.3);
+            filter: brightness(1.25);
+            z-index: 30;
+        }
+        .seat.selected rect {
+            fill: #f43f5e !important;
+            stroke: #fda4af !important;
+        }
+        .seat.selected {
+            animation: pulse-ring 1.5s infinite;
+        }
+        @keyframes pulse-ring {
+            0% { transform: scale(1.15); filter: drop-shadow(0 0 4px rgba(244, 63, 94, 0.8)); }
+            50% { transform: scale(1.25); filter: drop-shadow(0 0 8px rgba(244, 63, 94, 0.9)); }
+            100% { transform: scale(1.15); filter: drop-shadow(0 0 4px rgba(244, 63, 94, 0.8)); }
+        }
+
+        .vertex-point {
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .vertex-point:hover {
+            transform: scale(1.4);
+            fill: #f59e0b;
+        }
+
+        .bg-grid-pattern {
+            background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        .pointer-events-none-all * {
+            pointer-events: none !important;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans min-h-screen flex flex-col antialiased selection:bg-rose-500 selection:text-white">
+
+    <header class="bg-slate-900/90 backdrop-blur-md border-b border-slate-800 sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="bg-gradient-to-tr from-amber-500 to-rose-500 p-2.5 rounded-xl shadow-lg shadow-rose-500/20">
+                    <i class="fa-solid fa-draw-polygon text-slate-950 text-xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-base font-bold tracking-tight text-white leading-tight">BoletiaX Studio</h1>
+                    <p class="text-xs text-slate-400">Editor de Recintos & Gestor de Eventos</p>
+                </div>
+            </div>
+
+            <!-- Workflow 3-Step Navigation Mode Switcher -->
+            <div class="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 space-x-1">
+                <button id="nav-mode-tracing" onclick="switchWorkflowStep('tracing')" class="px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center space-x-2 bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-md">
+                    <i class="fa-solid fa-pen-ruler"></i>
+                    <span>1. Trazar Sectores</span>
+                </button>
+                <button id="nav-mode-pricing" onclick="switchWorkflowStep('pricing')" class="px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center space-x-2 text-slate-400 hover:text-white">
+                    <i class="fa-solid fa-tags"></i>
+                    <span>2. Alta de Evento y Precios</span>
+                </button>
+                <button id="nav-mode-public" onclick="switchWorkflowStep('public')" class="px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center space-x-2 text-slate-400 hover:text-white">
+                    <i class="fa-solid fa-ticket"></i>
+                    <span>3. Boletería Pública</span>
+                </button>
+            </div>
+
+            <!-- Status Badges -->
+            <div class="hidden md:flex items-center space-x-3">
+                <span class="bg-slate-800 border border-slate-700 text-xs text-amber-400 px-3 py-1 rounded-lg font-semibold">
+                    <i class="fa-solid fa-layer-group mr-1"></i> <span id="lbl-sector-count">0</span> Sectores Trazados
+                </span>
+            </div>
+        </div>
+    </header>
+
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+
+        <!-- ========================================================== -->
+        <!-- STEP 1 SIDEBAR: TRACING & VENUE SECTOR DESIGNER           -->
+        <!-- ========================================================== -->
+        <aside id="sidebar-step-tracing" class="w-full lg:w-96 bg-slate-900/90 border-r border-slate-800 p-5 flex flex-col justify-between overflow-y-auto space-y-6 z-20">
+            <div class="space-y-5">
+                
+                <!-- 1. Blueprint Image Upload -->
+                <div class="bg-slate-800/60 p-4 rounded-xl border border-slate-700/60 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center space-x-1.5">
+                            <i class="fa-solid fa-image"></i>
+                            <span>1. Imagen del Plano</span>
+                        </h2>
+                        <span class="text-[10px] text-slate-400 bg-slate-900 px-2 py-0.5 rounded">JPG / PNG / SVG</span>
+                    </div>
+
+                    <div class="flex gap-2">
+                        <label class="flex-1 bg-slate-950 hover:bg-slate-900 border border-dashed border-slate-700 hover:border-amber-500/50 rounded-lg p-2.5 text-center cursor-pointer transition flex items-center justify-center space-x-2">
+                            <i class="fa-solid fa-upload text-amber-400 text-xs"></i>
+                            <span class="text-xs text-slate-300 font-medium">Subir Plano</span>
+                            <input type="file" id="image-input" accept="image/*" class="hidden" onchange="handleImageUpload(event)">
+                        </label>
+                        <button onclick="loadDemoBlueprint()" class="bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 font-semibold px-3 py-2 rounded-lg border border-slate-700 transition" title="Cargar plano demo Teatro Xola">
+                            <i class="fa-solid fa-arrows-rotate"></i> Demo
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 2. Define Sector Info (NO PRICES HERE!) -->
+                <div class="bg-slate-800/60 p-4 rounded-xl border border-slate-700/60 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center space-x-1.5">
+                            <i class="fa-solid fa-vector-square"></i>
+                            <span>2. Definir Sector (Sin Precio)</span>
+                        </h2>
+                        <button onclick="createNewSectorForm()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg transition flex items-center space-x-1 shadow-sm">
+                            <i class="fa-solid fa-plus"></i>
+                            <span>Nuevo Sector</span>
+                        </button>
+                    </div>
+
+                    <div class="space-y-2.5 text-xs">
+                        <div>
+                            <label class="block text-slate-400 mb-1 font-medium">Nombre del Sector / Zona</label>
+                            <input type="text" id="sector-name" value="VIP Central" placeholder="Ej. VIP, Platino, ORO" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-400">
+                        </div>
+
+                        <div>
+                            <label class="block text-slate-400 mb-1 font-medium">Color de Identificación</label>
+                            <div class="flex items-center space-x-2">
+                                <input type="color" id="sector-color" value="#8b5cf6" class="w-10 h-9 bg-slate-950 border border-slate-700 rounded-lg cursor-pointer p-0.5">
+                                <span id="color-hex-label" class="text-xs text-slate-300 font-mono">#8b5cf6</span>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <label class="block text-slate-400 mb-1 font-medium">Filas (Ej. A - J)</label>
+                                <input type="text" id="sector-rows" value="A-J" placeholder="A-J" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-400">
+                            </div>
+                            <div>
+                                <label class="block text-slate-400 mb-1 font-medium">Asientos / Fila</label>
+                                <input type="number" id="sector-seat-count" value="12" min="1" max="50" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-400">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Selector de Modo de Trazo -->
+                    <div class="pt-1">
+                        <label class="block text-slate-400 mb-1 text-[11px] font-medium">Modo de Trazo de Sector</label>
+                        <div class="grid grid-cols-2 gap-1.5 bg-slate-950 p-1 rounded-lg border border-slate-800">
+                            <button id="btn-mode-polygon" onclick="setDrawingStyle('polygon')" class="py-1 px-2 text-[11px] font-bold rounded bg-amber-500 text-slate-950 transition flex items-center justify-center space-x-1">
+                                <i class="fa-solid fa-draw-polygon"></i>
+                                <span>1. Clics Puntos</span>
+                            </button>
+                            <button id="btn-mode-freehand" onclick="setDrawingStyle('freehand')" class="py-1 px-2 text-[11px] font-bold rounded text-slate-400 hover:text-white transition flex items-center justify-center space-x-1">
+                                <i class="fa-solid fa-signature"></i>
+                                <span>2. Línea Continua</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Drawing Action Buttons -->
+                    <div class="pt-2 flex flex-col gap-2">
+                        <button id="btn-start-drawing" onclick="toggleDrawingMode()" class="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-2.5 px-3 rounded-lg text-xs transition flex items-center justify-center space-x-2 shadow-lg shadow-amber-500/10">
+                            <i class="fa-solid fa-pen-nib"></i>
+                            <span id="btn-draw-text">Empezar a Trazar</span>
+                        </button>
+
+                        <div id="drawing-sub-actions" class="hidden flex flex-col gap-1.5">
+                            <div class="grid grid-cols-2 gap-2">
+                                <button onclick="undoLastPoint()" class="bg-slate-700 hover:bg-slate-600 text-slate-200 font-semibold py-2 rounded-lg text-xs transition flex items-center justify-center space-x-1">
+                                    <i class="fa-solid fa-rotate-left"></i>
+                                    <span>Deshacer Punto</span>
+                                </button>
+                                <button onclick="finishPolygon()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 rounded-lg text-xs transition flex items-center justify-center space-x-1">
+                                    <i class="fa-solid fa-check"></i>
+                                    <span>Cerrar Sector</span>
+                                </button>
+                            </div>
+                            <button onclick="cancelCurrentDrawing()" class="w-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-semibold py-1.5 rounded-lg text-xs transition">
+                                Cancelar Trazado
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. List of Created Sectors -->
+                <div>
+                    <div class="flex items-center justify-between mb-2">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Sectores Creados</h3>
+                        <button onclick="clearAllSectores()" class="text-[11px] text-rose-400 hover:underline">Eliminar Todos</button>
+                    </div>
+                    <div id="sector-list-container" class="space-y-2 max-h-40 overflow-y-auto pr-1 text-xs">
+                        <!-- Dynamic Sector Cards Inserted Here -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Next Step Action -->
+            <div class="pt-4 border-t border-slate-800 space-y-2">
+                <button onclick="switchWorkflowStep('pricing')" class="w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-extrabold py-3 px-4 rounded-xl text-xs transition flex items-center justify-center space-x-2 shadow-lg">
+                    <span>Ir a Paso 2: Configurar Precios</span>
+                    <i class="fa-solid fa-arrow-right"></i>
+                </button>
+                <div class="flex gap-2 text-[11px]">
+                    <button onclick="exportConfigJSON()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-1.5 rounded-lg border border-slate-700 text-center">
+                        <i class="fa-solid fa-download mr-1"></i> Exportar JSON
+                    </button>
+                    <button onclick="triggerImportJSON()" class="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-1.5 rounded-lg border border-slate-700 text-center">
+                        <i class="fa-solid fa-upload mr-1"></i> Cargar JSON
+                    </button>
+                    <input type="file" id="json-input" accept=".json" class="hidden" onchange="importConfigJSON(event)">
+                </div>
+            </div>
+        </aside>
+
+        <!-- ========================================================== -->
+        <!-- STEP 2 SIDEBAR: EVENT CREATION & SECTOR PRICING           -->
+        <!-- ========================================================== -->
+        <aside id="sidebar-step-pricing" class="hidden w-full lg:w-96 bg-slate-900/90 border-r border-slate-800 p-5 flex flex-col justify-between overflow-y-auto space-y-6 z-20">
+            <div class="space-y-5">
+                <!-- Event Meta Information -->
+                <div class="bg-slate-800/60 p-4 rounded-xl border border-slate-700/60 space-y-3">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center space-x-1.5">
+                        <i class="fa-solid fa-calendar-plus"></i>
+                        <span>Datos de la Función / Obra</span>
+                    </h2>
+
+                    <div class="space-y-2.5 text-xs">
+                        <div>
+                            <label class="block text-slate-400 mb-1 font-medium">Nombre de la Obra o Show</label>
+                            <input type="text" id="event-title" value="Gran Función: Obra Estreno" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-400">
+                        </div>
+                        <div>
+                            <label class="block text-slate-400 mb-1 font-medium">Lugar / Teatro</label>
+                            <input type="text" id="event-venue" value="Teatro Xola Julio Prieto" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-400">
+                        </div>
+                        <div>
+                            <label class="block text-slate-400 mb-1 font-medium">Fecha y Hora</label>
+                            <input type="text" id="event-date" value="Sábado 24 Oct, 20:30 h" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-amber-400">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Price Assignment for Trazado Sectors -->
+                <div class="bg-slate-800/60 p-4 rounded-xl border border-slate-700/60 space-y-3">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center space-x-1.5">
+                        <i class="fa-solid fa-sack-dollar"></i>
+                        <span>Asignar Precios por Sector</span>
+                    </h2>
+                    <p class="text-[11px] text-slate-400">Define cuánto costará cada boleto en las zonas trazadas para este evento:</p>
+
+                    <div id="pricing-inputs-container" class="space-y-3 text-xs max-h-60 overflow-y-auto pr-1">
+                        <!-- Dynamic Price Inputs Rendered Here -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Save and Publish Button -->
+            <div class="pt-4 border-t border-slate-800 space-y-2">
+                <button onclick="savePricesAndGoToPublic()" class="w-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold py-3 px-4 rounded-xl text-xs transition flex items-center justify-center space-x-2 shadow-lg">
+                    <span>Guardar y Publicar en Boletería</span>
+                    <i class="fa-solid fa-circle-check"></i>
+                </button>
+            </div>
+        </aside>
+
+        <!-- ========================================================== -->
+        <!-- STEP 3 SIDEBAR: PUBLIC BOLETERÍA SELECTION PANEL           -->
+        <!-- ========================================================== -->
+        <aside id="sidebar-step-public" class="hidden w-full lg:w-96 bg-slate-900 border-r border-slate-800 p-5 flex flex-col justify-between z-20 shadow-2xl">
+            <div class="space-y-4">
+                <!-- Show Info Header -->
+                <div class="bg-slate-800/60 rounded-xl p-3.5 border border-slate-700/50">
+                    <span id="pub-venue-badge" class="inline-block bg-amber-500/10 text-amber-400 text-[11px] px-2.5 py-0.5 rounded-full font-semibold border border-amber-500/20 mb-1">Teatro Xola Julio Prieto</span>
+                    <h2 id="pub-event-title" class="text-base font-bold text-white mb-0.5">Gran Función: Obra Estreno</h2>
+                    <p id="pub-event-date" class="text-xs text-slate-400"><i class="fa-regular fa-calendar-check text-amber-400 mr-1"></i> Sábado 24 Oct, 20:30 h</p>
+                </div>
+
+                <!-- Active Sectors & Price Legend -->
+                <div>
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Precios por Sector</h3>
+                    <div id="public-legend-container" class="space-y-1.5 text-xs max-h-32 overflow-y-auto pr-1">
+                        <!-- Dynamic Legend Inserted Here -->
+                    </div>
+                </div>
+
+                <!-- Quick Auto-Select -->
+                <div class="bg-slate-800/40 p-2.5 rounded-xl border border-slate-800 space-y-1.5">
+                    <label class="text-[11px] font-semibold text-slate-300 block">Autoselección de Asientos Contiguos:</label>
+                    <div class="grid grid-cols-4 gap-1.5">
+                        <button onclick="autoSelectSeats(1)" class="bg-slate-700 hover:bg-slate-600 text-xs font-semibold py-1 rounded text-white transition">1</button>
+                        <button onclick="autoSelectSeats(2)" class="bg-slate-700 hover:bg-slate-600 text-xs font-semibold py-1 rounded text-white transition">2</button>
+                        <button onclick="autoSelectSeats(3)" class="bg-slate-700 hover:bg-slate-600 text-xs font-semibold py-1 rounded text-white transition">3</button>
+                        <button onclick="autoSelectSeats(4)" class="bg-slate-700 hover:bg-slate-600 text-xs font-semibold py-1 rounded text-white transition">4</button>
+                    </div>
+                </div>
+
+                <!-- Cart Items List -->
+                <div>
+                    <div class="flex justify-between items-center pb-1.5 border-b border-slate-800">
+                        <h3 class="text-xs font-bold uppercase text-slate-400 flex items-center gap-1.5">
+                            <i class="fa-solid fa-cart-shopping text-rose-500"></i> Boletos Seleccionados
+                        </h3>
+                        <span id="selected-badge" class="text-[11px] font-bold text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded-full border border-rose-500/20">0</span>
+                    </div>
+
+                    <div id="cart-items-container" class="mt-2 space-y-1.5 max-h-32 overflow-y-auto pr-1">
+                        <div id="empty-cart-msg" class="py-6 text-center text-slate-500 text-xs">
+                            <i class="fa-solid fa-chair text-2xl mb-1 text-slate-700 block"></i>
+                            Selecciona asientos en el mapa interactivo.
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Pricing Summary & Pay Button -->
+            <div class="pt-3 border-t border-slate-800 space-y-2.5">
+                <div class="space-y-1 text-xs text-slate-400">
+                    <div class="flex justify-between">
+                        <span>Subtotal:</span>
+                        <span id="subtotal-amount" class="text-slate-200 font-medium">$0.00 MXN</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span>Cargo por servicio (10%):</span>
+                        <span id="fee-amount" class="text-slate-200 font-medium">$0.00 MXN</span>
+                    </div>
+                    <div class="flex justify-between text-sm font-bold text-white pt-1.5 border-t border-slate-800">
+                        <span>Total:</span>
+                        <span id="total-amount" class="text-amber-400">$0.00 MXN</span>
+                    </div>
+                </div>
+
+                <button id="btn-checkout" disabled onclick="openCheckoutModal()" class="w-full bg-slate-800 text-slate-500 font-bold py-2.5 px-4 rounded-xl cursor-not-allowed transition flex items-center justify-center space-x-2">
+                    <span>Continuar al Pago</span>
+                    <i class="fa-solid fa-arrow-right"></i>
+                </button>
+            </div>
+        </aside>
+
+        <!-- ========================================================== -->
+        <!-- MIDDLE: INTERACTIVE CANVAS WORKSPACE                       -->
+        <!-- ========================================================== -->
+        <main class="flex-1 bg-slate-950 bg-grid-pattern relative flex flex-col items-center justify-center p-4 overflow-hidden select-none">
+            
+            <!-- Context Instruction Overlay Header -->
+            <div id="workspace-instruction-bar" class="absolute top-4 left-4 z-20 bg-slate-900/90 backdrop-blur-md border border-slate-800 rounded-xl px-4 py-2.5 flex items-center space-x-3 text-xs shadow-xl">
+                <div id="status-dot" class="w-3 h-3 rounded-full bg-amber-500 animate-pulse"></div>
+                <div>
+                    <span id="instruction-title" class="font-bold text-white block">Modo Trazado de Sectores</span>
+                    <span id="instruction-desc" class="text-slate-400 text-[11px]">Haz clic en "Empezar a Trazar" y conecta los vértices sobre el mapa.</span>
+                </div>
+            </div>
+
+            <!-- Zoom & View Controls -->
+            <div class="absolute top-4 right-4 z-20 bg-slate-900/90 backdrop-blur-md border border-slate-800 rounded-xl p-1 flex flex-col space-y-1 shadow-xl">
+                <button onclick="adjustZoom(0.15)" class="w-8 h-8 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition" title="Acercar">
+                    <i class="fa-solid fa-plus"></i>
+                </button>
+                <button onclick="adjustZoom(-0.15)" class="w-8 h-8 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition" title="Alejar">
+                    <i class="fa-solid fa-minus"></i>
+                </button>
+                <button onclick="resetZoom()" class="w-8 h-8 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition" title="Restablecer vista">
+                    <i class="fa-solid fa-expand"></i>
+                </button>
+            </div>
+
+            <!-- Canvas SVG Interactive Stage Workspace -->
+            <div id="map-viewport" class="w-full h-full flex items-center justify-center overflow-auto">
+                <div id="map-stage" class="relative transition-transform duration-150 origin-center" style="width: 1000px; height: 750px;">
+                    
+                    <!-- Background Layout Image Layer -->
+                    <img id="bg-blueprint-img" class="absolute inset-0 w-full h-full object-contain opacity-40 pointer-events-none rounded-2xl border border-slate-800" src="" alt="Plano de Teatro">
+
+                    <!-- Interactive SVG Overlay Layer -->
+                    <svg id="interactive-svg" class="absolute inset-0 w-full h-full cursor-crosshair" viewBox="0 0 1000 750" 
+                         onmousedown="handleSvgMouseDown(event)" 
+                         onmousemove="handleSvgMouseMove(event)" 
+                         onmouseup="handleSvgMouseUp(event)" 
+                         onclick="handleSvgClick(event)">
+                        
+                        <defs>
+                            <filter id="glow-shadow" x="-10%" y="-10%" width="120%" height="120%">
+                                <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#000" flood-opacity="0.6"/>
+                            </filter>
+                        </defs>
+
+                        <!-- Static Stage Graphics (ESCENARIO) -->
+                        <g transform="translate(0,0)" class="pointer-events-none">
+                            <path d="M 320 670 Q 500 630 680 670 L 680 730 Q 500 730 320 730 Z" fill="#ffb703" opacity="0.9" filter="url(#glow-shadow)"/>
+                            <text x="500" y="708" text-anchor="middle" fill="#0f172a" font-size="20" font-weight="900" letter-spacing="6">ESCENARIO</text>
+                        </g>
+
+                        <!-- Saved Polygons Sector Layer (Pointer events disabled in tracing mode to avoid blocking click draws) -->
+                        <g id="sectors-polygons-layer" class="pointer-events-none"></g>
+
+                        <!-- Active Drawing Lines & Vertices Layer -->
+                        <g id="active-drawing-layer"></g>
+
+                        <!-- Dynamic Interactive Seats Layer -->
+                        <g id="seats-layer"></g>
+                    </svg>
+
+                </div>
+            </div>
+
+            <!-- Floating Tooltip -->
+            <div id="seat-tooltip" class="fixed hidden bg-slate-900 text-white text-xs px-3 py-2 rounded-lg shadow-2xl border border-slate-700 pointer-events-none z-50 space-y-0.5">
+                <div id="tt-title" class="font-bold text-amber-400">Fila A - Asiento 12</div>
+                <div id="tt-zone" class="text-slate-300">Sector VIP</div>
+                <div id="tt-price" class="font-semibold text-emerald-400">$650 MXN</div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Modals: Checkout, Success, Alert -->
+    <div id="checkout-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md hidden items-center justify-center z-50 p-4">
+        <div class="bg-slate-900 border border-slate-800 w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+            <div class="bg-slate-800/80 px-6 py-4 border-b border-slate-700/50 flex items-center justify-between">
+                <h3 class="text-base font-bold text-white flex items-center space-x-2">
+                    <i class="fa-solid fa-credit-card text-amber-400"></i>
+                    <span>Finalizar Compra de Boletos</span>
+                </h3>
+                <button onclick="closeCheckoutModal()" class="text-slate-400 hover:text-white transition">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <form id="checkout-form" onsubmit="processPayment(event)" class="p-6 space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Nombre Completo</label>
+                    <input type="text" required placeholder="Ej. Juan Pérez" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Correo Electrónico</label>
+                    <input type="email" required placeholder="correo@ejemplo.com" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Número de Tarjeta (Simulación)</label>
+                    <div class="relative">
+                        <input type="text" required placeholder="4532 •••• •••• 8890" maxlength="19" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400">
+                        <i class="fa-brands fa-cc-visa absolute right-3 top-2.5 text-slate-400 text-lg"></i>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1">Expiración</label>
+                        <input type="text" required placeholder="MM/AA" maxlength="5" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400 text-center">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-300 mb-1">CVV</label>
+                        <input type="password" required placeholder="123" maxlength="4" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400 text-center">
+                    </div>
+                </div>
+
+                <div class="bg-slate-950/60 p-3 rounded-lg border border-slate-800 text-xs space-y-1 mt-2">
+                    <div class="flex justify-between text-slate-400">
+                        <span>Asientos a pagar:</span>
+                        <span id="modal-seats-summary" class="text-white font-medium">-</span>
+                    </div>
+                    <div class="flex justify-between text-slate-400">
+                        <span>Monto Total:</span>
+                        <span id="modal-total-summary" class="text-amber-400 font-bold">$0.00 MXN</span>
+                    </div>
+                </div>
+
+                <div class="pt-2 flex justify-end space-x-3">
+                    <button type="button" onclick="closeCheckoutModal()" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-lg transition">Cancelar</button>
+                    <button type="submit" class="px-5 py-2 bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-slate-950 font-bold text-xs rounded-lg shadow-lg transition">Pagar y Confirmar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Success Ticket Confirmation Modal -->
+    <div id="success-modal" class="fixed inset-0 bg-slate-950/90 backdrop-blur-md hidden items-center justify-center z-50 p-4">
+        <div class="bg-slate-900 border border-slate-800 w-full max-w-md rounded-2xl p-6 text-center space-y-4 shadow-2xl">
+            <div class="w-16 h-16 bg-emerald-500/20 text-emerald-400 rounded-full flex items-center justify-center mx-auto text-3xl border border-emerald-500/30">
+                <i class="fa-solid fa-circle-check"></i>
+            </div>
+            <h3 class="text-xl font-bold text-white">¡Compra Exitosa!</h3>
+            <p class="text-xs text-slate-400">Tus boletos han sido confirmados y guardados.</p>
+            
+            <div class="bg-white p-3 rounded-xl inline-block shadow-inner my-2">
+                <img src="https://api.qrserver.com/v1/create-qr-code/?size=130x130&data=BOLETIAX-TEATRO-XOLA-SUCCESS" alt="QR Code" class="w-28 h-28 mx-auto">
+            </div>
+
+            <p id="confirmed-seats-list" class="text-xs font-semibold text-amber-400"></p>
+
+            <button onclick="closeSuccessModal()" class="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs rounded-xl transition">
+                Volver a la Aplicación
+            </button>
+        </div>
+    </div>
+
+    <!-- Custom Alert Modal -->
+    <div id="alert-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+        <div class="bg-slate-900 border border-slate-800 w-full max-w-sm rounded-xl p-5 text-center space-y-3 shadow-2xl">
+            <div class="w-12 h-12 bg-amber-500/20 text-amber-400 rounded-full flex items-center justify-center mx-auto text-xl border border-amber-500/30">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+            <h4 class="text-sm font-bold text-white" id="alert-title">Atención</h4>
+            <p class="text-xs text-slate-300" id="alert-msg"></p>
+            <button onclick="closeAlertModal()" class="w-full py-2 bg-slate-800 hover:bg-slate-700 text-white font-semibold text-xs rounded-lg transition">
+                Entendido
+            </button>
+        </div>
+    </div>
+
+    <!-- JavaScript Logic & State Management -->
+    <script>
+        let currentWorkflowStep = 'tracing'; // 'tracing', 'pricing', 'public'
+        let isDrawing = false;
+        let isMouseDown = false;
+        let drawingStyle = 'polygon'; // 'polygon' (point clicks) or 'freehand' (continuous drag)
+        let activePoints = []; // Array of {x, y}
+        let mousePos = null; // Current mouse position during drawing {x, y}
+        let sectors = []; // Array of sector objects
+        let generatedSeats = []; // Array of calculated seat objects
+        let selectedSeatIds = new Set();
+        let zoomLevel = 1.0;
+        let editingSectorId = null; // Currently edited sector ID
+        let targetSectorIdForDrawing = null; // Target existing sector ID when adding an extra block
+
+        // Default Blueprint SVG
+        const DEMO_BLUEPRINT_SVG = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="750" viewBox="0 0 1000 750"><rect width="1000" height="750" fill="%230f172a"/><path d="M 120 40 Q 500 0 880 40 L 780 620 Q 500 700 220 620 Z" fill="none" stroke="%23334155" stroke-width="4" stroke-dasharray="8 8"/><text x="500" y="380" fill="%23475569" font-size="24" font-weight="800" text-anchor="middle">PLANO DEL TEATRO (Sube tu imagen)</text></svg>`;
+
+        window.onload = function() {
+            // Read optional ?layout=...&mime=...&sectors=...&venue=... params
+            // injected by Boleto+ admin map-activation page.
+            const urlParams = new URLSearchParams(window.location.search);
+            const layoutUrl = urlParams.get('layout');
+            const mime = urlParams.get('mime');
+            const venueParam = urlParams.get('venue');
+            const sectorsJson = urlParams.get('sectors');
+
+            const bgImg = document.getElementById('bg-blueprint-img');
+            if (layoutUrl) {
+                bgImg.alt = venueParam ? `Plano del venue ${venueParam}` : 'Plano del venue';
+                if (mime === 'application/pdf') {
+                    renderPdfAsBackground(layoutUrl).catch((err) => {
+                        console.error('PDF render failed:', err);
+                        bgImg.src = DEMO_BLUEPRINT_SVG;
+                        showAlert('Error PDF', 'No se pudo renderizar el PDF como fondo. Se cargó el demo.');
+                    });
+                } else {
+                    bgImg.src = layoutUrl;
+                }
+            } else {
+                bgImg.src = DEMO_BLUEPRINT_SVG;
+            }
+
+            sectors = [];
+            if (sectorsJson) {
+                try {
+                    const parsed = JSON.parse(sectorsJson);
+                    if (Array.isArray(parsed)) {
+                        sectors = parsed.map((s, idx) => ({
+                            id: 'preload-' + idx + '-' + Math.floor(Math.random() * 100000),
+                            name: String(s.name ?? ''),
+                            price: 0,
+                            color: String(s.color ?? s.color_hex ?? '#8b5cf6'),
+                            rows: 'A-E',
+                            seatCount: 10,
+                            blocks: []
+                        }));
+                    }
+                } catch (e) {
+                    console.warn('Invalid sectors param:', e);
+                }
+            }
+
+            // Auto-detected polygons: ?polygons=JSON con [{name, color, path: "x1,y1 x2,y2 ..."}]
+            // Se inyectan como sectores ya con polígono dibujado (lista para que admin
+            // ajuste filas+asientos y cierre sector). Si autoDetected=1, muestra banner.
+            const polygonsJson = urlParams.get('polygons');
+            const autoDetected = urlParams.get('autoDetected') === '1';
+            if (polygonsJson) {
+                try {
+                    const parsedPolys = JSON.parse(polygonsJson);
+                    if (Array.isArray(parsedPolys) && parsedPolys.length > 0) {
+                        parsedPolys.forEach((p, idx) => {
+                            const points = String(p.path ?? '')
+                                .trim()
+                                .split(/\s+/)
+                                .map((pair) => pair.split(',').map(Number))
+                                .filter((pt) => pt.length === 2 && pt.every((n) => !isNaN(n)));
+                            if (points.length >= 3) {
+                                sectors.push({
+                                    id: 'auto-' + idx + '-' + Math.floor(Math.random() * 100000),
+                                    name: String(p.name ?? 'Auto ' + (idx + 1)),
+                                    price: 0,
+                                    color: String(p.color ?? '#8b5cf6'),
+                                    rows: 'A-E',
+                                    seatCount: 10,
+                                    blocks: [points]
+                                });
+                            }
+                        });
+                    }
+                } catch (e) {
+                    console.warn('Invalid polygons param:', e);
+                }
+            }
+
+            if (autoDetected && sectors.length > 0) {
+                showAlert(
+                    'Auto-detectado',
+                    `Se detectaron ${sectors.length} sectores del vector y se cargaron como polígonos sugeridos. Revisa cada uno (puedes ajustar vertices haciendo click) y define filas + asientos.`
+                );
+            }
+
+            // Sync Color Picker Hex Label
+            document.getElementById('sector-color').addEventListener('input', (e) => {
+                document.getElementById('color-hex-label').textContent = e.target.value;
+            });
+
+            renderSectors();
+            generateSeatsFromSectors();
+            updateSectorListUI();
+        };
+
+        // Renderiza la primera página de un PDF como dataURL en una imagen oculta
+        // y la asigna al background del plano. Usa PDF.js.
+        async function renderPdfAsBackground(pdfUrl) {
+            if (!window['pdfjsLib']) {
+                throw new Error('pdfjsLib no cargó');
+            }
+            const pdf = await window['pdfjsLib'].getDocument(pdfUrl).promise;
+            const page = await pdf.getPage(1);
+            const viewport = page.getViewport({ scale: 1.5 });
+            const canvas = document.createElement('canvas');
+            canvas.width = viewport.width;
+            canvas.height = viewport.height;
+            const ctx = canvas.getContext('2d');
+            await page.render({ canvasContext: ctx, viewport }).promise;
+            const dataUrl = canvas.toDataURL('image/png');
+            const bgImg = document.getElementById('bg-blueprint-img');
+            bgImg.src = dataUrl;
+            // Ajustar aspect ratio del SVG stage para que coincida con el PDF
+            const stage = document.getElementById('map-stage');
+            stage.style.width = viewport.width + 'px';
+            stage.style.height = viewport.height + 'px';
+            const svg = document.getElementById('interactive-svg');
+            svg.setAttribute('viewBox', `0 0 ${viewport.width} ${viewport.height}`);
+        }
+
+        function createNewSectorForm() {
+            if (isDrawing) cancelCurrentDrawing();
+            targetSectorIdForDrawing = null;
+
+            const sectorCount = sectors.length + 1;
+            const palette = ['#8b5cf6', '#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#6366f1'];
+            const nextColor = palette[(sectorCount - 1) % palette.length];
+
+            document.getElementById('sector-name').value = `Sector ${sectorCount}`;
+            document.getElementById('sector-color').value = nextColor;
+            document.getElementById('color-hex-label').textContent = nextColor;
+            document.getElementById('sector-rows').value = 'A-E';
+            document.getElementById('sector-seat-count').value = '10';
+
+            toggleDrawingMode();
+        }
+
+        function addBlockToExistingSector(secId) {
+            if (isDrawing) cancelCurrentDrawing();
+            const sec = sectors.find(s => s.id === secId);
+            if (!sec) return;
+
+            targetSectorIdForDrawing = secId;
+            document.getElementById('sector-name').value = sec.name;
+            document.getElementById('sector-color').value = sec.color;
+            document.getElementById('color-hex-label').textContent = sec.color;
+            document.getElementById('sector-rows').value = sec.rows;
+            document.getElementById('sector-seat-count').value = sec.seatCount;
+
+            toggleDrawingMode();
+            showAlert('Añadir Bloque', `Traza el nuevo bloque/polígono en el mapa para el sector "${sec.name}".`);
+        }
+
+        function switchWorkflowStep(step) {
+            currentWorkflowStep = step;
+
+            const btnTracing = document.getElementById('nav-mode-tracing');
+            const btnPricing = document.getElementById('nav-mode-pricing');
+            const btnPublic = document.getElementById('nav-mode-public');
+
+            const sideTracing = document.getElementById('sidebar-step-tracing');
+            const sidePricing = document.getElementById('sidebar-step-pricing');
+            const sidePublic = document.getElementById('sidebar-step-public');
+
+            const statusDot = document.getElementById('status-dot');
+            const instTitle = document.getElementById('instruction-title');
+            const instDesc = document.getElementById('instruction-desc');
+
+            const activeClass = "px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center space-x-2 bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-md";
+            const inactiveClass = "px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center space-x-2 text-slate-400 hover:text-white";
+
+            btnTracing.className = step === 'tracing' ? activeClass : inactiveClass;
+            btnPricing.className = step === 'pricing' ? activeClass : inactiveClass;
+            btnPublic.className = step === 'public' ? "px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center space-x-2 bg-gradient-to-r from-rose-500 to-rose-600 text-white shadow-md" : inactiveClass;
+
+            sideTracing.classList.toggle('hidden', step !== 'tracing');
+            sidePricing.classList.toggle('hidden', step !== 'pricing');
+            sidePublic.classList.toggle('hidden', step !== 'public');
+
+            const polyLayer = document.getElementById('sectors-polygons-layer');
+
+            if (step === 'tracing') {
+                statusDot.className = "w-3 h-3 rounded-full bg-amber-500 animate-pulse";
+                instTitle.textContent = "1. Modo Trazador de Sectores";
+                instDesc.textContent = "Haz clic en 'Empezar a Trazar Puntos' y conecta los vértices sobre el plano.";
+                polyLayer.classList.add('pointer-events-none');
+            } else if (step === 'pricing') {
+                if (isDrawing) cancelCurrentDrawing();
+                statusDot.className = "w-3 h-3 rounded-full bg-blue-500 animate-pulse";
+                instTitle.textContent = "2. Alta de Evento y Tarifario";
+                instDesc.textContent = "Asigna los precios en $ MXN para cada sector trazado previamente.";
+                polyLayer.classList.add('pointer-events-none');
+                renderPricingInputsUI();
+            } else {
+                if (isDrawing) cancelCurrentDrawing();
+                statusDot.className = "w-3 h-3 rounded-full bg-emerald-500 animate-pulse";
+                instTitle.textContent = "3. Modo Boletería Pública";
+                instDesc.textContent = "Haz clic sobre los asientos trazados para seleccionarlos y simular tu compra.";
+                polyLayer.classList.remove('pointer-events-none');
+                syncPublicViewMeta();
+            }
+
+            renderSectors();
+            renderSeatsUI();
+            updateCartUI();
+        }
+
+        function finishPolygon() {
+            if (activePoints.length < 3) {
+                showAlert('Sector Incompleto', 'Necesitas colocar al menos 3 puntos para cerrar un sector.');
+                return;
+            }
+
+            // Check if we are adding a block to an existing target sector
+            if (targetSectorIdForDrawing) {
+                const targetSec = sectors.find(s => s.id === targetSectorIdForDrawing);
+                if (targetSec) {
+                    if (!targetSec.blocks) {
+                        targetSec.blocks = targetSec.points ? [targetSec.points] : [];
+                    }
+                    targetSec.blocks.push([...activePoints]);
+                    
+                    cancelCurrentDrawing();
+                    renderSectors();
+                    generateSeatsFromSectors();
+                    updateSectorListUI();
+                    
+                    showAlert('Bloque Añadido', `Se agregó un nuevo bloque al sector "${targetSec.name}". Ahora cuenta con ${targetSec.blocks.length} bloques.`);
+                    targetSectorIdForDrawing = null;
+                    return;
+                }
+            }
+
+            const nameInput = document.getElementById('sector-name').value.trim() || `Sector ${sectors.length + 1}`;
+            const colorInput = document.getElementById('sector-color').value || '#8b5cf6';
+            const rowsInput = document.getElementById('sector-rows').value.trim() || 'A-E';
+            const seatsInput = parseInt(document.getElementById('sector-seat-count').value, 10) || 10;
+
+            const newSector = {
+                id: 'sec-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+                name: nameInput,
+                price: 0,
+                color: colorInput,
+                rows: rowsInput,
+                seatCount: seatsInput,
+                blocks: [[...activePoints]]
+            };
+
+            sectors.push(newSector);
+
+            cancelCurrentDrawing();
+            renderSectors();
+            generateSeatsFromSectors();
+            updateSectorListUI();
+
+            const nextCount = sectors.length + 1;
+            const palette = ['#8b5cf6', '#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#6366f1'];
+            const nextColor = palette[(nextCount - 1) % palette.length];
+            document.getElementById('sector-name').value = `Sector ${nextCount}`;
+            document.getElementById('sector-color').value = nextColor;
+            document.getElementById('color-hex-label').textContent = nextColor;
+
+            showAlert('Sector Creado', `El sector "${newSector.name}" fue creado exitosamente. Puedes usar "+ Bloque" para trazar otro bloque del mismo sector.`);
+        }
+
+        function cancelCurrentDrawing() {
+            isDrawing = false;
+            isMouseDown = false;
+            activePoints = [];
+            mousePos = null;
+            targetSectorIdForDrawing = null;
+            document.getElementById('active-drawing-layer').innerHTML = '';
+            document.getElementById('drawing-sub-actions').classList.add('hidden');
+            document.getElementById('seats-layer').classList.remove('pointer-events-none-all');
+            
+            const btnText = document.getElementById('btn-draw-text');
+            const btnStart = document.getElementById('btn-start-drawing');
+            btnText.textContent = "Empezar a Trazar";
+            btnStart.className = "w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-2.5 px-3 rounded-lg text-xs transition flex items-center justify-center space-x-2 shadow-lg shadow-amber-500/10";
+        }
+
+        function renderSectors() {
+            const container = document.getElementById('sectors-polygons-layer');
+            container.innerHTML = '';
+
+            sectors.forEach(sec => {
+                const sectorBlocks = sec.blocks || (sec.points ? [sec.points] : []);
+
+                sectorBlocks.forEach((pts, blockIdx) => {
+                    if (!pts || pts.length < 3) return;
+
+                    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+
+                    // Draw Polygon
+                    const polygon = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+                    const pointsString = pts.map(p => `${p.x},${p.y}`).join(' ');
+                    polygon.setAttribute('points', pointsString);
+                    polygon.setAttribute('fill', sec.color);
+                    polygon.setAttribute('fill-opacity', currentWorkflowStep === 'tracing' ? '0.3' : '0.15');
+                    polygon.setAttribute('stroke', sec.color);
+                    polygon.setAttribute('stroke-width', '2.5');
+                    g.appendChild(polygon);
+
+                    // Centroid calculation
+                    let cx = 0, cy = 0;
+                    pts.forEach(p => { cx += p.x; cy += p.y; });
+                    cx = Math.round(cx / pts.length);
+                    cy = Math.round(cy / pts.length);
+
+                    // Label with block indicator if multi-block
+                    const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                    text.setAttribute('x', cx);
+                    text.setAttribute('y', cy - (sec.price > 0 ? 8 : 0));
+                    text.setAttribute('text-anchor', 'middle');
+                    text.setAttribute('fill', '#ffffff');
+                    text.setAttribute('font-size', '12');
+                    text.setAttribute('font-weight', '800');
+                    text.setAttribute('filter', 'url(#glow-shadow)');
+                    text.setAttribute('class', 'pointer-events-none');
+                    text.textContent = sectorBlocks.length > 1 ? `${sec.name.toUpperCase()} (${blockIdx + 1})` : sec.name.toUpperCase();
+                    g.appendChild(text);
+
+                    if (sec.price > 0 && currentWorkflowStep !== 'tracing') {
+                        const priceText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                        priceText.setAttribute('x', cx);
+                        priceText.setAttribute('y', cy + 12);
+                        priceText.setAttribute('text-anchor', 'middle');
+                        priceText.setAttribute('fill', '#fbbf24');
+                        priceText.setAttribute('font-size', '11');
+                        priceText.setAttribute('font-weight', '700');
+                        priceText.setAttribute('class', 'pointer-events-none');
+                        priceText.textContent = `$${sec.price} MXN`;
+                        g.appendChild(priceText);
+                    }
+
+                    container.appendChild(g);
+                });
+            });
+
+            document.getElementById('lbl-sector-count').textContent = sectors.length;
+        }
+
+        function generateSeatsFromSectors() {
+            generatedSeats = [];
+
+            sectors.forEach(sec => {
+                const sectorBlocks = sec.blocks || (sec.points ? [sec.points] : []);
+
+                sectorBlocks.forEach((pts, blockIdx) => {
+                    if (!pts || pts.length < 3) return;
+
+                    // Parse Rows (e.g. A-J)
+                    const rowParts = sec.rows.split('-');
+                    let startChar = rowParts[0] ? rowParts[0].trim().toUpperCase() : 'A';
+                    let endChar = rowParts[1] ? rowParts[1].trim().toUpperCase() : startChar;
+
+                    const startCode = startChar.charCodeAt(0);
+                    const endCode = endChar.charCodeAt(0);
+                    const rowCount = Math.max(1, (endCode - startCode) + 1);
+
+                    // Bounding Box
+                    let minY = Infinity, maxY = -Infinity;
+                    pts.forEach(p => {
+                        if (p.y < minY) minY = p.y;
+                        if (p.y > maxY) maxY = p.y;
+                    });
+
+                    const polyHeight = maxY - minY;
+                    const rowHeightStep = polyHeight / (rowCount + 1);
+
+                    for (let r = 0; r < rowCount; r++) {
+                        const rowName = String.fromCharCode(startCode + r);
+                        const targetY = minY + (r + 1) * rowHeightStep;
+
+                        // Find horizontal scanline intersections
+                        let intersects = [];
+                        const vs = pts;
+                        for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
+                            const yi = vs[i].y, yj = vs[j].y;
+                            const xi = vs[i].x, xj = vs[j].x;
+
+                            if ((yi <= targetY && targetY < yj) || (yj <= targetY && targetY < yi)) {
+                                const xCross = xi + (targetY - yi) * (xj - xi) / (yj - yi);
+                                intersects.push(xCross);
+                            }
+                        }
+
+                        intersects.sort((a, b) => a - b);
+
+                        if (intersects.length >= 2) {
+                            const minXLine = intersects[0];
+                            const maxXLine = intersects[intersects.length - 1];
+                            const lineWidth = maxXLine - minXLine;
+                            const padding = lineWidth * 0.08;
+
+                            const usableStart = minXLine + padding;
+                            const usableWidth = lineWidth - (padding * 2);
+                            const seatStep = sec.seatCount > 1 ? usableWidth / (sec.seatCount - 1) : 0;
+
+                            for (let s = 1; s <= sec.seatCount; s++) {
+                                const seatX = sec.seatCount === 1 ? minXLine + (lineWidth / 2) : usableStart + (s - 1) * seatStep;
+                                const blockSuffix = sectorBlocks.length > 1 ? ` (B${blockIdx + 1})` : '';
+                                
+                                generatedSeats.push({
+                                    id: `${sec.id}-b${blockIdx}-${rowName}-${s}`,
+                                    sectorId: sec.id,
+                                    sectorName: `${sec.name}${blockSuffix}`,
+                                    row: rowName,
+                                    number: s,
+                                    x: Math.round(seatX),
+                                    y: Math.round(targetY),
+                                    price: sec.price || 0,
+                                    color: sec.color,
+                                    status: 'available'
+                                });
+                            }
+                        }
+                    }
+                });
+            });
+
+            renderSeatsUI();
+        }
+
+        function updateSectorListUI() {
+            const listContainer = document.getElementById('sector-list-container');
+            const legendContainer = document.getElementById('public-legend-container');
+            
+            listContainer.innerHTML = '';
+            legendContainer.innerHTML = '';
+
+            if (sectors.length === 0) {
+                listContainer.innerHTML = '<div class="text-slate-500 text-center py-4">No hay sectores trazados aún.</div>';
+                legendContainer.innerHTML = '<div class="text-slate-500 text-center py-2">No hay zonas configuradas.</div>';
+                return;
+            }
+
+            sectors.forEach(sec => {
+                const card = document.createElement('div');
+                const blockCount = (sec.blocks ? sec.blocks.length : (sec.points ? 1 : 0));
+                
+                if (editingSectorId === sec.id) {
+                    // Editable Form Card
+                    card.className = 'p-3 bg-slate-950 rounded-xl border border-amber-500/50 space-y-2 shadow-lg';
+                    card.innerHTML = `
+                        <div class="flex items-center justify-between pb-1 border-b border-slate-800">
+                            <span class="text-[11px] font-bold text-amber-400 uppercase">Editar Sector</span>
+                            <div class="flex items-center space-x-1">
+                                <button onclick="saveSectorEdit('${sec.id}')" class="bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] px-2 py-0.5 rounded font-bold transition flex items-center space-x-1" title="Guardar Cambios">
+                                    <i class="fa-solid fa-check"></i>
+                                    <span>Guardar</span>
+                                </button>
+                                <button onclick="cancelSectorEdit()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] px-2 py-0.5 rounded transition" title="Cancelar">
+                                    <i class="fa-solid fa-xmark"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="space-y-2">
+                            <div>
+                                <label class="block text-[10px] text-slate-400 font-medium mb-0.5">Nombre</label>
+                                <input type="text" id="edit-name-${sec.id}" value="${sec.name}" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-amber-400">
+                            </div>
+                            <div>
+                                <label class="block text-[10px] text-slate-400 font-medium mb-0.5">Color</label>
+                                <div class="flex items-center space-x-2">
+                                    <input type="color" id="edit-color-${sec.id}" value="${sec.color}" oninput="document.getElementById('edit-color-label-${sec.id}').textContent = this.value" class="w-8 h-7 bg-slate-900 border border-slate-700 rounded cursor-pointer p-0.5">
+                                    <span id="edit-color-label-${sec.id}" class="text-[11px] text-slate-300 font-mono">${sec.color}</span>
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label class="block text-[10px] text-slate-400 font-medium mb-0.5">Filas</label>
+                                    <input type="text" id="edit-rows-${sec.id}" value="${sec.rows}" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-amber-400">
+                                </div>
+                                <div>
+                                    <label class="block text-[10px] text-slate-400 font-medium mb-0.5">Asientos/Fila</label>
+                                    <input type="number" id="edit-seats-${sec.id}" value="${sec.seatCount}" min="1" max="50" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-amber-400">
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    // View Card with Multi-Block & Action Controls
+                    card.className = 'p-2.5 bg-slate-800/60 rounded-xl border border-slate-700/60 hover:border-slate-600 transition space-y-1.5';
+                    card.innerHTML = `
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center space-x-2 overflow-hidden">
+                                <span class="w-3.5 h-3.5 rounded-full flex-shrink-0 border border-white/20" style="background-color: ${sec.color}"></span>
+                                <div class="truncate">
+                                    <div class="font-bold text-white text-xs truncate">${sec.name}</div>
+                                    <div class="text-[10px] text-slate-400">Filas ${sec.rows} • ${sec.seatCount} asent/fila (${blockCount} ${blockCount === 1 ? 'bloque' : 'bloques'})</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center space-x-1 flex-shrink-0">
+                                <button onclick="startSectorEdit('${sec.id}')" class="text-slate-400 hover:text-amber-400 transition p-1" title="Editar Sector">
+                                    <i class="fa-solid fa-pen"></i>
+                                </button>
+                                <button onclick="duplicateSector('${sec.id}')" class="text-slate-400 hover:text-blue-400 transition p-1" title="Duplicar Sector">
+                                    <i class="fa-solid fa-clone"></i>
+                                </button>
+                                <button onclick="deleteSector('${sec.id}')" class="text-slate-400 hover:text-rose-400 transition p-1" title="Eliminar Sector">
+                                    <i class="fa-solid fa-trash-can"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-between pt-1 border-t border-slate-800/80">
+                            <button onclick="addBlockToExistingSector('${sec.id}')" class="bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 text-[10px] px-2 py-1 rounded-md font-semibold transition flex items-center space-x-1">
+                                <i class="fa-solid fa-plus-circle"></i>
+                                <span>+ Añadir otro bloque</span>
+                            </button>
+                            ${blockCount > 1 ? `<span class="text-[10px] text-slate-400 font-medium">${blockCount} Bloques trazados</span>` : ''}
+                        </div>
+                    `;
+                }
+
+                listContainer.appendChild(card);
+
+                // Step 3 Legend Card
+                const legItem = document.createElement('div');
+                legItem.className = 'flex items-center justify-between p-1.5 rounded-lg bg-slate-800/40 border border-slate-800 text-xs';
+                legItem.innerHTML = `
+                    <div class="flex items-center space-x-2">
+                        <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${sec.color}"></span>
+                        <span class="font-medium text-slate-200">${sec.name}</span>
+                    </div>
+                    <span class="font-bold text-amber-400">$${sec.price} MXN</span>
+                `;
+                legendContainer.appendChild(legItem);
+            });
+        }
+
+        function duplicateSector(secId) {
+            const sec = sectors.find(s => s.id === secId);
+            if (!sec) return;
+
+            const cloned = {
+                id: 'sec-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+                name: `${sec.name} (Copia)`,
+                price: sec.price,
+                color: sec.color,
+                rows: sec.rows,
+                seatCount: sec.seatCount,
+                blocks: sec.blocks ? JSON.parse(JSON.stringify(sec.blocks)) : (sec.points ? [JSON.parse(JSON.stringify(sec.points))] : [])
+            };
+
+            sectors.push(cloned);
+            renderSectors();
+            generateSeatsFromSectors();
+            updateSectorListUI();
+            showAlert('Sector Duplicado', `Se duplicó el sector como "${cloned.name}".`);
+        }
+
+        function switchWorkflowStep(step) {
+            currentWorkflowStep = step;
+
+            const btnTracing = document.getElementById('nav-mode-tracing');
+            const btnPricing = document.getElementById('nav-mode-pricing');
+            const btnPublic = document.getElementById('nav-mode-public');
+
+            const sideTracing = document.getElementById('sidebar-step-tracing');
+            const sidePricing = document.getElementById('sidebar-step-pricing');
+            const sidePublic = document.getElementById('sidebar-step-public');
+
+            const statusDot = document.getElementById('status-dot');
+            const instTitle = document.getElementById('instruction-title');
+            const instDesc = document.getElementById('instruction-desc');
+
+            // Reset navigation styles
+            const activeClass = "px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center space-x-2 bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-md";
+            const inactiveClass = "px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center space-x-2 text-slate-400 hover:text-white";
+
+            btnTracing.className = step === 'tracing' ? activeClass : inactiveClass;
+            btnPricing.className = step === 'pricing' ? activeClass : inactiveClass;
+            btnPublic.className = step === 'public' ? "px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center space-x-2 bg-gradient-to-r from-rose-500 to-rose-600 text-white shadow-md" : inactiveClass;
+
+            sideTracing.classList.toggle('hidden', step !== 'tracing');
+            sidePricing.classList.toggle('hidden', step !== 'pricing');
+            sidePublic.classList.toggle('hidden', step !== 'public');
+
+            if (step === 'tracing') {
+                statusDot.className = "w-3 h-3 rounded-full bg-amber-500 animate-pulse";
+                instTitle.textContent = "1. Modo Trazador de Sectores";
+                instDesc.textContent = "Haz clic en 'Empezar a Trazar Puntos' y conecta los vértices sobre el plano.";
+            } else if (step === 'pricing') {
+                if (isDrawing) cancelCurrentDrawing();
+                statusDot.className = "w-3 h-3 rounded-full bg-blue-500 animate-pulse";
+                instTitle.textContent = "2. Alta de Evento y Tarifario";
+                instDesc.textContent = "Asigna los precios en $ MXN para cada sector trazado previamente.";
+                renderPricingInputsUI();
+            } else {
+                if (isDrawing) cancelCurrentDrawing();
+                statusDot.className = "w-3 h-3 rounded-full bg-emerald-500 animate-pulse";
+                instTitle.textContent = "3. Modo Boletería Pública";
+                instDesc.textContent = "Haz clic sobre los asientos trazados para seleccionarlos y simular tu compra.";
+                syncPublicViewMeta();
+            }
+
+            renderSectors();
+            renderSeatsUI();
+            updateCartUI();
+        }
+
+        function handleImageUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                document.getElementById('bg-blueprint-img').src = e.target.result;
+                showAlert('Plano Cargado', 'Se ha subido la imagen del mapa. Ahora puedes trazar los sectores conectando puntos sobre ella.');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function loadDemoBlueprint() {
+            document.getElementById('bg-blueprint-img').src = DEMO_BLUEPRINT_SVG;
+            showAlert('Plano Demo', 'Se ha cargado la imagen demo del Teatro Xola.');
+        }
+
+        function setDrawingStyle(style) {
+            drawingStyle = style;
+            const btnPoly = document.getElementById('btn-mode-polygon');
+            const btnFree = document.getElementById('btn-mode-freehand');
+
+            if (style === 'polygon') {
+                btnPoly.className = "py-1 px-2 text-[11px] font-bold rounded bg-amber-500 text-slate-950 transition flex items-center justify-center space-x-1";
+                btnFree.className = "py-1 px-2 text-[11px] font-bold rounded text-slate-400 hover:text-white transition flex items-center justify-center space-x-1";
+            } else {
+                btnFree.className = "py-1 px-2 text-[11px] font-bold rounded bg-amber-500 text-slate-950 transition flex items-center justify-center space-x-1";
+                btnPoly.className = "py-1 px-2 text-[11px] font-bold rounded text-slate-400 hover:text-white transition flex items-center justify-center space-x-1";
+            }
+
+            if (isDrawing) {
+                activePoints = [];
+                renderActiveDrawingLayer();
+            }
+        }
+
+        function toggleDrawingMode() {
+            if (currentWorkflowStep !== 'tracing') switchWorkflowStep('tracing');
+
+            isDrawing = !isDrawing;
+            const btnText = document.getElementById('btn-draw-text');
+            const subActions = document.getElementById('drawing-sub-actions');
+            const btnStart = document.getElementById('btn-start-drawing');
+
+            if (isDrawing) {
+                activePoints = [];
+                mousePos = null;
+                const modeText = drawingStyle === 'polygon' ? "Puntos (Clics)" : "Arrastra el Mouse";
+                btnText.textContent = `Trazando [${modeText}]...`;
+                btnStart.className = "w-full bg-rose-500 text-white font-bold py-2.5 px-3 rounded-lg text-xs transition flex items-center justify-center space-x-2 animate-pulse";
+                subActions.classList.remove('hidden');
+                
+                // Disable pointer events on seats layer while drawing
+                document.getElementById('seats-layer').classList.add('pointer-events-none-all');
+            } else {
+                cancelCurrentDrawing();
+            }
+        }
+
+        function getSvgCoords(event) {
+            const svg = document.getElementById('interactive-svg');
+            const rect = svg.getBoundingClientRect();
+            const scaleX = 1000 / rect.width;
+            const scaleY = 750 / rect.height;
+
+            return {
+                x: Math.round((event.clientX - rect.left) * scaleX),
+                y: Math.round((event.clientY - rect.top) * scaleY)
+            };
+        }
+
+        function handleSvgMouseDown(event) {
+            if (currentWorkflowStep !== 'tracing') return;
+
+            // Auto activate drawing mode if clicking canvas in step 1
+            if (!isDrawing) {
+                toggleDrawingMode();
+            }
+
+            if (drawingStyle === 'freehand') {
+                isMouseDown = true;
+                activePoints = [getSvgCoords(event)];
+                renderActiveDrawingLayer();
+            }
+        }
+
+        function handleSvgMouseMove(event) {
+            if (!isDrawing) return;
+            mousePos = getSvgCoords(event);
+
+            if (drawingStyle === 'freehand' && isMouseDown) {
+                const pt = mousePos;
+                const lastPt = activePoints[activePoints.length - 1];
+                // Only register point if moved at least 15 pixels away
+                if (!lastPt || Math.hypot(pt.x - lastPt.x, pt.y - lastPt.y) > 15) {
+                    activePoints.push(pt);
+                }
+            }
+
+            renderActiveDrawingLayer();
+        }
+
+        function handleSvgMouseUp(event) {
+            if (drawingStyle === 'freehand' && isMouseDown) {
+                isMouseDown = false;
+                if (activePoints.length > 3) {
+                    finishPolygon();
+                } else {
+                    showAlert('Trazo muy corto', 'Mantén presionado el botón del mouse y arrastra para dibujar el perímetro del sector.');
+                    cancelCurrentDrawing();
+                }
+            }
+        }
+
+        function handleSvgClick(event) {
+            if (!isDrawing || currentWorkflowStep !== 'tracing') return;
+            if (drawingStyle !== 'polygon') return;
+
+            const pt = getSvgCoords(event);
+
+            // Auto-close if clicking close to the starting point
+            if (activePoints.length >= 3) {
+                const firstPt = activePoints[0];
+                const dist = Math.hypot(pt.x - firstPt.x, pt.y - firstPt.y);
+                if (dist < 25) {
+                    finishPolygon();
+                    return;
+                }
+            }
+
+            activePoints.push(pt);
+            renderActiveDrawingLayer();
+        }
+
+        function undoLastPoint() {
+            if (activePoints.length > 0) {
+                activePoints.pop();
+                renderActiveDrawingLayer();
+            }
+        }
+
+        function finishPolygon() {
+            if (activePoints.length < 3) {
+                showAlert('Sector Incompleto', 'Necesitas colocar al menos 3 puntos para cerrar un sector.');
+                return;
+            }
+
+            const nameInput = document.getElementById('sector-name').value.trim() || `Sector ${sectors.length + 1}`;
+            const colorInput = document.getElementById('sector-color').value || '#8b5cf6';
+            const rowsInput = document.getElementById('sector-rows').value.trim() || 'A-E';
+            const seatsInput = parseInt(document.getElementById('sector-seat-count').value, 10) || 10;
+
+            const newSector = {
+                id: 'sec-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+                name: nameInput,
+                price: 0,
+                color: colorInput,
+                rows: rowsInput,
+                seatCount: seatsInput,
+                points: [...activePoints]
+            };
+
+            sectors.push(newSector);
+
+            cancelCurrentDrawing();
+            renderSectors();
+            generateSeatsFromSectors();
+            updateSectorListUI();
+
+            // Prepare next sector defaults automatically
+            const nextCount = sectors.length + 1;
+            const palette = ['#8b5cf6', '#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#6366f1'];
+            const nextColor = palette[(nextCount - 1) % palette.length];
+            document.getElementById('sector-name').value = `Sector ${nextCount}`;
+            document.getElementById('sector-color').value = nextColor;
+            document.getElementById('color-hex-label').textContent = nextColor;
+
+            showAlert('Sector Creado', `El sector "${newSector.name}" fue creado exitosamente. Puedes dar clic en "Nuevo Sector" o "Empezar a Trazar" para el siguiente.`);
+        }
+
+        function renderActiveDrawingLayer() {
+            const layer = document.getElementById('active-drawing-layer');
+            layer.innerHTML = '';
+
+            if (activePoints.length === 0) return;
+
+            // Connected polyline
+            const polyline = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+            let ptsStr = activePoints.map(p => `${p.x},${p.y}`).join(' ');
+            
+            // Add live preview line to current mouse position in polygon mode
+            if (drawingStyle === 'polygon' && mousePos) {
+                ptsStr += ` ${mousePos.x},${mousePos.y}`;
+            }
+
+            polyline.setAttribute('points', ptsStr);
+            polyline.setAttribute('fill', 'rgba(245, 158, 11, 0.2)');
+            polyline.setAttribute('stroke', '#f59e0b');
+            polyline.setAttribute('stroke-width', '3');
+            polyline.setAttribute('stroke-dasharray', drawingStyle === 'polygon' ? '5 5' : 'none');
+            layer.appendChild(polyline);
+
+            // Draw Vertices
+            activePoints.forEach((pt, index) => {
+                const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                circle.setAttribute('cx', pt.x);
+                circle.setAttribute('cy', pt.y);
+                circle.setAttribute('r', index === 0 ? '8' : '4');
+                circle.setAttribute('fill', index === 0 ? '#10b981' : '#f59e0b');
+                circle.setAttribute('stroke', '#ffffff');
+                circle.setAttribute('stroke-width', '2');
+                circle.setAttribute('class', 'vertex-point');
+                layer.appendChild(circle);
+            });
+
+            // On-screen floating prompt near cursor while drawing
+            if (mousePos) {
+                const helpText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                helpText.setAttribute('x', mousePos.x + 12);
+                helpText.setAttribute('y', mousePos.y - 12);
+                helpText.setAttribute('fill', '#f59e0b');
+                helpText.setAttribute('font-size', '11');
+                helpText.setAttribute('font-weight', '700');
+                helpText.setAttribute('class', 'pointer-events-none');
+
+                if (drawingStyle === 'polygon') {
+                    if (activePoints.length === 0) helpText.textContent = "Haz clic para el Punto 1";
+                    else if (activePoints.length < 3) helpText.textContent = `Punto ${activePoints.length + 1} (mínimo 3)`;
+                    else helpText.textContent = `Punto ${activePoints.length + 1} - Clic en verde para cerrar`;
+                } else {
+                    helpText.textContent = isMouseDown ? "Suelta para cerrar sector" : "Mantén presionado y arrastra";
+                }
+                layer.appendChild(helpText);
+            }
+        }
+
+        function cancelCurrentDrawing() {
+            isDrawing = false;
+            isMouseDown = false;
+            activePoints = [];
+            mousePos = null;
+            document.getElementById('active-drawing-layer').innerHTML = '';
+            document.getElementById('drawing-sub-actions').classList.add('hidden');
+            document.getElementById('seats-layer').classList.remove('pointer-events-none-all');
+            
+            const btnText = document.getElementById('btn-draw-text');
+            const btnStart = document.getElementById('btn-start-drawing');
+            btnText.textContent = "Empezar a Trazar";
+            btnStart.className = "w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-2.5 px-3 rounded-lg text-xs transition flex items-center justify-center space-x-2 shadow-lg shadow-amber-500/10";
+        }
+
+        function renderSectors() {
+            const container = document.getElementById('sectors-polygons-layer');
+            container.innerHTML = '';
+
+            sectors.forEach(sec => {
+                const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+
+                // Draw Polygon
+                const polygon = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+                const pointsString = sec.points.map(p => `${p.x},${p.y}`).join(' ');
+                polygon.setAttribute('points', pointsString);
+                polygon.setAttribute('fill', sec.color);
+                polygon.setAttribute('fill-opacity', currentWorkflowStep === 'tracing' ? '0.3' : '0.15');
+                polygon.setAttribute('stroke', sec.color);
+                polygon.setAttribute('stroke-width', '2.5');
+                g.appendChild(polygon);
+
+                // Centroid calculation
+                let cx = 0, cy = 0;
+                sec.points.forEach(p => { cx += p.x; cy += p.y; });
+                cx = Math.round(cx / sec.points.length);
+                cy = Math.round(cy / sec.points.length);
+
+                // Label
+                const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                text.setAttribute('x', cx);
+                text.setAttribute('y', cy - (sec.price > 0 ? 8 : 0));
+                text.setAttribute('text-anchor', 'middle');
+                text.setAttribute('fill', '#ffffff');
+                text.setAttribute('font-size', '12');
+                text.setAttribute('font-weight', '800');
+                text.setAttribute('filter', 'url(#glow-shadow)');
+                text.setAttribute('class', 'pointer-events-none');
+                text.textContent = sec.name.toUpperCase();
+                g.appendChild(text);
+
+                if (sec.price > 0 && currentWorkflowStep !== 'tracing') {
+                    const priceText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                    priceText.setAttribute('x', cx);
+                    priceText.setAttribute('y', cy + 12);
+                    priceText.setAttribute('text-anchor', 'middle');
+                    priceText.setAttribute('fill', '#fbbf24');
+                    priceText.setAttribute('font-size', '11');
+                    priceText.setAttribute('font-weight', '700');
+                    priceText.setAttribute('class', 'pointer-events-none');
+                    priceText.textContent = `$${sec.price} MXN`;
+                    g.appendChild(priceText);
+                }
+
+                container.appendChild(g);
+            });
+
+            document.getElementById('lbl-sector-count').textContent = sectors.length;
+        }
+
+        function generateSeatsFromSectors() {
+            generatedSeats = [];
+
+            sectors.forEach(sec => {
+                if (!sec.points || sec.points.length < 3) return;
+
+                // Parse Rows (e.g. A-J)
+                const rowParts = sec.rows.split('-');
+                let startChar = rowParts[0] ? rowParts[0].trim().toUpperCase() : 'A';
+                let endChar = rowParts[1] ? rowParts[1].trim().toUpperCase() : startChar;
+
+                const startCode = startChar.charCodeAt(0);
+                const endCode = endChar.charCodeAt(0);
+                const rowCount = Math.max(1, (endCode - startCode) + 1);
+
+                // Bounding Box
+                let minY = Infinity, maxY = -Infinity;
+                sec.points.forEach(p => {
+                    if (p.y < minY) minY = p.y;
+                    if (p.y > maxY) maxY = p.y;
+                });
+
+                const polyHeight = maxY - minY;
+                const rowHeightStep = polyHeight / (rowCount + 1);
+
+                for (let r = 0; r < rowCount; r++) {
+                    const rowName = String.fromCharCode(startCode + r);
+                    const targetY = minY + (r + 1) * rowHeightStep;
+
+                    // Find horizontal scanline intersections
+                    let intersects = [];
+                    const vs = sec.points;
+                    for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
+                        const yi = vs[i].y, yj = vs[j].y;
+                        const xi = vs[i].x, xj = vs[j].x;
+
+                        if ((yi <= targetY && targetY < yj) || (yj <= targetY && targetY < yi)) {
+                            const xCross = xi + (targetY - yi) * (xj - xi) / (yj - yi);
+                            intersects.push(xCross);
+                        }
+                    }
+
+                    intersects.sort((a, b) => a - b);
+
+                    if (intersects.length >= 2) {
+                        const minXLine = intersects[0];
+                        const maxXLine = intersects[intersects.length - 1];
+                        const lineWidth = maxXLine - minXLine;
+                        const padding = lineWidth * 0.08;
+
+                        const usableStart = minXLine + padding;
+                        const usableWidth = lineWidth - (padding * 2);
+                        const seatStep = sec.seatCount > 1 ? usableWidth / (sec.seatCount - 1) : 0;
+
+                        for (let s = 1; s <= sec.seatCount; s++) {
+                            const seatX = sec.seatCount === 1 ? minXLine + (lineWidth / 2) : usableStart + (s - 1) * seatStep;
+                            
+                            generatedSeats.push({
+                                id: `${sec.id}-${rowName}-${s}`,
+                                sectorId: sec.id,
+                                sectorName: sec.name,
+                                row: rowName,
+                                number: s,
+                                x: Math.round(seatX),
+                                y: Math.round(targetY),
+                                price: sec.price || 0,
+                                color: sec.color,
+                                status: 'available'
+                            });
+                        }
+                    }
+                }
+            });
+
+            renderSeatsUI();
+        }
+
+        function renderSeatsUI() {
+            const container = document.getElementById('seats-layer');
+            container.innerHTML = '';
+
+            generatedSeats.forEach(seat => {
+                const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+                const isSelected = selectedSeatIds.has(seat.id);
+                
+                g.setAttribute('class', `seat ${isSelected ? 'selected' : ''}`);
+                g.setAttribute('transform', `translate(${seat.x}, ${seat.y})`);
+
+                // Cushion Rect
+                const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+                rect.setAttribute('x', '-6');
+                rect.setAttribute('y', '-6');
+                rect.setAttribute('width', '13');
+                rect.setAttribute('height', '12');
+                rect.setAttribute('rx', '3');
+                rect.setAttribute('fill', isSelected ? '#f43f5e' : seat.color);
+                rect.setAttribute('stroke', isSelected ? '#fda4af' : '#ffffff');
+                rect.setAttribute('stroke-width', '1');
+
+                // Seat Number Text
+                const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                text.setAttribute('x', '0.5');
+                text.setAttribute('y', '2.5');
+                text.setAttribute('text-anchor', 'middle');
+                text.setAttribute('font-size', '6.5');
+                text.setAttribute('font-weight', '700');
+                text.setAttribute('fill', '#ffffff');
+                text.textContent = seat.number;
+
+                g.appendChild(rect);
+                g.appendChild(text);
+
+                // Interactions
+                g.addEventListener('mouseenter', (e) => showSeatTooltip(e, seat));
+                g.addEventListener('mouseleave', hideSeatTooltip);
+                g.addEventListener('click', () => toggleSeat(seat.id));
+
+                container.appendChild(g);
+            });
+        }
+
+        function toggleSeat(seatId) {
+            if (currentWorkflowStep === 'tracing') return;
+
+            if (selectedSeatIds.has(seatId)) {
+                selectedSeatIds.delete(seatId);
+            } else {
+                if (selectedSeatIds.size >= 8) {
+                    showAlert('Límite de Boletos', 'Puedes seleccionar un máximo de 8 boletos por compra.');
+                    return;
+                }
+                selectedSeatIds.add(seatId);
+            }
+
+            renderSeatsUI();
+            updateCartUI();
+        }
+
+        function renderPricingInputsUI() {
+            const container = document.getElementById('pricing-inputs-container');
+            container.innerHTML = '';
+
+            if (sectors.length === 0) {
+                container.innerHTML = '<div class="text-slate-500 text-center py-4">No hay sectores trazados aún. Vuelve al Paso 1 para crear sectores.</div>';
+                return;
+            }
+
+            sectors.forEach(sec => {
+                const card = document.createElement('div');
+                card.className = 'p-3 bg-slate-950 rounded-xl border border-slate-800 space-y-2';
+                card.innerHTML = `
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center space-x-2">
+                            <span class="w-3.5 h-3.5 rounded-full" style="background-color: ${sec.color}"></span>
+                            <span class="font-bold text-white">${sec.name}</span>
+                        </div>
+                        <span class="text-[10px] text-slate-400">Filas ${sec.rows}</span>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <span class="text-slate-400">$</span>
+                        <input type="number" id="price-input-${sec.id}" value="${sec.price || 500}" min="0" step="50" onchange="updateSectorPrice('${sec.id}', this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-bold focus:outline-none focus:border-amber-400">
+                        <span class="text-slate-400 text-[10px]">MXN</span>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function updateSectorPrice(sectorId, newPrice) {
+            const sec = sectors.find(s => s.id === sectorId);
+            if (sec) {
+                sec.price = parseFloat(newPrice) || 0;
+                generateSeatsFromSectors();
+                renderSectors();
+            }
+        }
+
+        function savePricesAndGoToPublic() {
+            sectors.forEach(sec => {
+                const inp = document.getElementById(`price-input-${sec.id}`);
+                if (inp) {
+                    sec.price = parseFloat(inp.value) || 0;
+                }
+            });
+
+            generateSeatsFromSectors();
+            renderSectors();
+            switchWorkflowStep('public');
+            showAlert('Evento Publicado', 'Se han registrado los precios. La boletería pública ya está disponible para ventas.');
+        }
+
+        function syncPublicViewMeta() {
+            const title = document.getElementById('event-title').value.trim() || 'Gran Función';
+            const venue = document.getElementById('event-venue').value.trim() || 'Teatro';
+            const date = document.getElementById('event-date').value.trim() || 'Próximamente';
+
+            document.getElementById('pub-event-title').textContent = title;
+            document.getElementById('pub-venue-badge').textContent = venue;
+            document.getElementById('pub-event-date').innerHTML = `<i class="fa-regular fa-calendar-check text-amber-400 mr-1"></i> ${date}`;
+        }
+
+        function updateCartUI() {
+            const container = document.getElementById('cart-items-container');
+            const emptyMsg = document.getElementById('empty-cart-msg');
+            const badge = document.getElementById('selected-badge');
+            const subtotalElem = document.getElementById('subtotal-amount');
+            const feeElem = document.getElementById('fee-amount');
+            const totalElem = document.getElementById('total-amount');
+            const checkoutBtn = document.getElementById('btn-checkout');
+
+            const count = selectedSeatIds.size;
+            badge.textContent = count;
+
+            if (count === 0) {
+                container.innerHTML = '';
+                container.appendChild(emptyMsg);
+                emptyMsg.classList.remove('hidden');
+                subtotalElem.textContent = '$0.00 MXN';
+                feeElem.textContent = '$0.00 MXN';
+                totalElem.textContent = '$0.00 MXN';
+                checkoutBtn.disabled = true;
+                checkoutBtn.className = 'w-full bg-slate-800 text-slate-500 font-bold py-2.5 px-4 rounded-xl cursor-not-allowed transition flex items-center justify-center space-x-2';
+                return;
+            }
+
+            emptyMsg.classList.add('hidden');
+            container.innerHTML = '';
+
+            let subtotal = 0;
+            const selectedList = Array.from(selectedSeatIds).map(id => generatedSeats.find(s => s.id === id)).filter(Boolean);
+
+            selectedList.forEach(seat => {
+                subtotal += seat.price;
+                const div = document.createElement('div');
+                div.className = 'flex items-center justify-between p-2 bg-slate-800/80 rounded-xl border border-slate-700/60 text-xs';
+                div.innerHTML = `
+                    <div class="flex items-center space-x-2">
+                        <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${seat.color}"></span>
+                        <div>
+                            <div class="font-bold text-white text-[11px]">${seat.sectorName}</div>
+                            <div class="text-[10px] text-slate-400">Fila ${seat.row} • Asiento ${seat.number}</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center space-x-2">
+                        <span class="font-bold text-amber-400">$${seat.price}</span>
+                        <button onclick="toggleSeat('${seat.id}')" class="text-slate-500 hover:text-rose-400 p-0.5">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+                `;
+                container.appendChild(div);
+            });
+
+            const fee = subtotal * 0.10;
+            const total = subtotal + fee;
+
+            subtotalElem.textContent = `$${subtotal.toLocaleString('es-MX')} MXN`;
+            feeElem.textContent = `$${fee.toLocaleString('es-MX')} MXN`;
+            totalElem.textContent = `$${total.toLocaleString('es-MX')} MXN`;
+
+            checkoutBtn.disabled = false;
+            checkoutBtn.className = 'w-full bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-slate-950 font-extrabold py-2.5 px-4 rounded-xl shadow-lg transition flex items-center justify-center space-x-2 cursor-pointer transform hover:-translate-y-0.5';
+        }
+
+        function updateSectorListUI() {
+            const listContainer = document.getElementById('sector-list-container');
+            const legendContainer = document.getElementById('public-legend-container');
+            
+            listContainer.innerHTML = '';
+            legendContainer.innerHTML = '';
+
+            if (sectors.length === 0) {
+                listContainer.innerHTML = '<div class="text-slate-500 text-center py-4">No hay sectores trazados aún.</div>';
+                legendContainer.innerHTML = '<div class="text-slate-500 text-center py-2">No hay zonas configuradas.</div>';
+                return;
+            }
+
+            sectors.forEach(sec => {
+                // Step 1 Sector Card
+                const card = document.createElement('div');
+                
+                if (editingSectorId === sec.id) {
+                    // Editable Form Card
+                    card.className = 'p-3 bg-slate-950 rounded-xl border border-amber-500/50 space-y-2 shadow-lg';
+                    card.innerHTML = `
+                        <div class="flex items-center justify-between pb-1 border-b border-slate-800">
+                            <span class="text-[11px] font-bold text-amber-400 uppercase">Editar Sector</span>
+                            <div class="flex items-center space-x-1">
+                                <button onclick="saveSectorEdit('${sec.id}')" class="bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] px-2 py-0.5 rounded font-bold transition flex items-center space-x-1" title="Guardar Cambios">
+                                    <i class="fa-solid fa-check"></i>
+                                    <span>Guardar</span>
+                                </button>
+                                <button onclick="cancelSectorEdit()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] px-2 py-0.5 rounded transition" title="Cancelar">
+                                    <i class="fa-solid fa-xmark"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="space-y-2">
+                            <div>
+                                <label class="block text-[10px] text-slate-400 font-medium mb-0.5">Nombre</label>
+                                <input type="text" id="edit-name-${sec.id}" value="${sec.name}" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-amber-400">
+                            </div>
+                            <div>
+                                <label class="block text-[10px] text-slate-400 font-medium mb-0.5">Color</label>
+                                <div class="flex items-center space-x-2">
+                                    <input type="color" id="edit-color-${sec.id}" value="${sec.color}" oninput="document.getElementById('edit-color-label-${sec.id}').textContent = this.value" class="w-8 h-7 bg-slate-900 border border-slate-700 rounded cursor-pointer p-0.5">
+                                    <span id="edit-color-label-${sec.id}" class="text-[11px] text-slate-300 font-mono">${sec.color}</span>
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label class="block text-[10px] text-slate-400 font-medium mb-0.5">Filas</label>
+                                    <input type="text" id="edit-rows-${sec.id}" value="${sec.rows}" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-amber-400">
+                                </div>
+                                <div>
+                                    <label class="block text-[10px] text-slate-400 font-medium mb-0.5">Asientos/Fila</label>
+                                    <input type="number" id="edit-seats-${sec.id}" value="${sec.seatCount}" min="1" max="50" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white focus:outline-none focus:border-amber-400">
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    // View Card with Edit & Delete Actions
+                    card.className = 'p-2 bg-slate-800/60 rounded-xl border border-slate-700/60 flex items-center justify-between hover:border-slate-600 transition';
+                    card.innerHTML = `
+                        <div class="flex items-center space-x-2 overflow-hidden">
+                            <span class="w-3.5 h-3.5 rounded-full flex-shrink-0 border border-white/20" style="background-color: ${sec.color}"></span>
+                            <div class="truncate">
+                                <div class="font-bold text-white text-xs truncate">${sec.name}</div>
+                                <div class="text-[10px] text-slate-400">Filas ${sec.rows} • ${sec.seatCount} asent/fila</div>
+                            </div>
+                        </div>
+                        <div class="flex items-center space-x-1 flex-shrink-0">
+                            <button onclick="startSectorEdit('${sec.id}')" class="text-slate-400 hover:text-amber-400 transition p-1" title="Editar Nombre y Color">
+                                <i class="fa-solid fa-pen"></i>
+                            </button>
+                            <button onclick="deleteSector('${sec.id}')" class="text-slate-400 hover:text-rose-400 transition p-1" title="Eliminar Sector">
+                                <i class="fa-solid fa-trash-can"></i>
+                            </button>
+                        </div>
+                    `;
+                }
+
+                listContainer.appendChild(card);
+
+                // Step 3 Legend Card
+                const legItem = document.createElement('div');
+                legItem.className = 'flex items-center justify-between p-1.5 rounded-lg bg-slate-800/40 border border-slate-800 text-xs';
+                legItem.innerHTML = `
+                    <div class="flex items-center space-x-2">
+                        <span class="w-2.5 h-2.5 rounded-full" style="background-color: ${sec.color}"></span>
+                        <span class="font-medium text-slate-200">${sec.name}</span>
+                    </div>
+                    <span class="font-bold text-amber-400">$${sec.price} MXN</span>
+                `;
+                legendContainer.appendChild(legItem);
+            });
+        }
+
+        function startSectorEdit(secId) {
+            editingSectorId = secId;
+            updateSectorListUI();
+        }
+
+        function cancelSectorEdit() {
+            editingSectorId = null;
+            updateSectorListUI();
+        }
+
+        function saveSectorEdit(secId) {
+            const sec = sectors.find(s => s.id === secId);
+            if (!sec) return;
+
+            const nameInput = document.getElementById(`edit-name-${secId}`).value.trim();
+            const colorInput = document.getElementById(`edit-color-${secId}`).value;
+            const rowsInput = document.getElementById(`edit-rows-${secId}`).value.trim();
+            const seatsInput = parseInt(document.getElementById(`edit-seats-${secId}`).value, 10);
+
+            if (nameInput) sec.name = nameInput;
+            if (colorInput) sec.color = colorInput;
+            if (rowsInput) sec.rows = rowsInput;
+            if (!isNaN(seatsInput) && seatsInput > 0) sec.seatCount = seatsInput;
+
+            editingSectorId = null;
+
+            renderSectors();
+            generateSeatsFromSectors();
+            updateSectorListUI();
+            updateCartUI();
+        }
+
+        function deleteSector(secId) {
+            sectors = sectors.filter(s => s.id !== secId);
+            if (editingSectorId === secId) editingSectorId = null;
+            renderSectors();
+            generateSeatsFromSectors();
+            updateSectorListUI();
+        }
+
+        function clearAllSectores() {
+            sectors = [];
+            editingSectorId = null;
+            renderSectors();
+            generateSeatsFromSectors();
+            updateSectorListUI();
+        }
+
+        function clearAllSectores() {
+            sectors = [];
+            renderSectors();
+            generateSeatsFromSectors();
+            updateSectorListUI();
+        }
+
+        function adjustZoom(delta) {
+            zoomLevel = Math.max(0.6, Math.min(2.5, zoomLevel + delta));
+            document.getElementById('map-stage').style.transform = `scale(${zoomLevel})`;
+        }
+
+        function resetZoom() {
+            zoomLevel = 1.0;
+            document.getElementById('map-stage').style.transform = `scale(1.0)`;
+        }
+
+        function autoSelectSeats(quantity) {
+            selectedSeatIds.clear();
+            const available = generatedSeats.filter(s => s.status === 'available');
+            
+            for (let i = 0; i < Math.min(quantity, available.length); i++) {
+                selectedSeatIds.add(available[i].id);
+            }
+
+            renderSeatsUI();
+            updateCartUI();
+        }
+
+        const tooltip = document.getElementById('seat-tooltip');
+        function showSeatTooltip(e, seat) {
+            if (currentWorkflowStep === 'tracing') return;
+            document.getElementById('tt-title').textContent = `${seat.sectorName} • Fila ${seat.row} - Asiento ${seat.number}`;
+            document.getElementById('tt-zone').textContent = `Precio individual`;
+            document.getElementById('tt-price').textContent = seat.price > 0 ? `$${seat.price} MXN` : 'Por definir';
+            tooltip.classList.remove('hidden');
+            positionTooltip(e);
+        }
+
+        function positionTooltip(e) {
+            tooltip.style.left = `${e.clientX + 12}px`;
+            tooltip.style.top = `${e.clientY + 12}px`;
+        }
+
+        function hideSeatTooltip() {
+            tooltip.classList.add('hidden');
+        }
+
+        window.addEventListener('mousemove', (e) => {
+            if (!tooltip.classList.contains('hidden')) positionTooltip(e);
+        });
+
+        function exportConfigJSON() {
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(sectors, null, 2));
+            const downloadAnchor = document.createElement('a');
+            downloadAnchor.setAttribute("href", dataStr);
+            downloadAnchor.setAttribute("download", `sectores_teatro_xola_${Date.now()}.json`);
+            document.body.appendChild(downloadAnchor);
+            downloadAnchor.click();
+            downloadAnchor.remove();
+        }
+
+        function triggerImportJSON() {
+            document.getElementById('json-input').click();
+        }
+
+        function importConfigJSON(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const imported = JSON.parse(e.target.result);
+                    if (Array.isArray(imported)) {
+                        sectors = imported;
+                        renderSectors();
+                        generateSeatsFromSectors();
+                        updateSectorListUI();
+                        showAlert('Configuración Cargada', 'Se han importado los sectores exitosamente.');
+                    }
+                } catch (err) {
+                    showAlert('Error de Formato', 'El archivo JSON no tiene un formato de sectores válido.');
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function openCheckoutModal() {
+            if (selectedSeatIds.size === 0) return;
+            const selectedList = Array.from(selectedSeatIds).map(id => generatedSeats.find(s => s.id === id)).filter(Boolean);
+            
+            let total = 0;
+            const summaryText = selectedList.map(s => `${s.row}-${s.number}`).join(', ');
+            selectedList.forEach(s => total += s.price);
+
+            const totalWithFee = total * 1.10;
+
+            document.getElementById('modal-seats-summary').textContent = summaryText;
+            document.getElementById('modal-total-summary').textContent = `$${totalWithFee.toLocaleString('es-MX')} MXN`;
+
+            document.getElementById('checkout-modal').classList.remove('hidden');
+            document.getElementById('checkout-modal').classList.add('flex');
+        }
+
+        function closeCheckoutModal() {
+            document.getElementById('checkout-modal').classList.add('hidden');
+            document.getElementById('checkout-modal').classList.remove('flex');
+        }
+
+        function processPayment(e) {
+            e.preventDefault();
+            closeCheckoutModal();
+
+            const selectedList = Array.from(selectedSeatIds).map(id => generatedSeats.find(s => s.id === id)).filter(Boolean);
+            const summaryText = selectedList.map(s => `${s.sectorName} (${s.row}-${s.number})`).join(' | ');
+
+            document.getElementById('confirmed-seats-list').textContent = summaryText;
+            document.getElementById('success-modal').classList.remove('hidden');
+            document.getElementById('success-modal').classList.add('flex');
+        }
+
+        function closeSuccessModal() {
+            document.getElementById('success-modal').classList.add('hidden');
+            document.getElementById('success-modal').classList.remove('flex');
+            selectedSeatIds.clear();
+            renderSeatsUI();
+            updateCartUI();
+        }
+
+        function showAlert(title, message) {
+            document.getElementById('alert-title').textContent = title;
+            document.getElementById('alert-msg').textContent = message;
+            document.getElementById('alert-modal').classList.remove('hidden');
+            document.getElementById('alert-modal').classList.add('flex');
+        }
+
+        function closeAlertModal() {
+            document.getElementById('alert-modal').classList.add('hidden');
+            document.getElementById('alert-modal').classList.remove('flex');
+        }
+    </script>
+</body>
+</html>

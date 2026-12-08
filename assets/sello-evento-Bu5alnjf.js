@@ -1,0 +1,1 @@
+import{e as o,a as s}from"./evento-estado-ClJnPEp4.js";const r={label:"Agotado",tone:"neutral"};function i(a){return o(a==null?void 0:a.status)}function u(a){return s(a==null?void 0:a.status)}export{r as S,u as a,i as e};

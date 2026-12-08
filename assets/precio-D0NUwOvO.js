@@ -1,0 +1,1 @@
+function o(r){if(!r||r<=0)return"Precio por confirmar";const e=r/100;return e>=1e3?`$${Math.round(e/100)/10}k`:`$${e.toFixed(0)}`}function i(r){return r==null||r<=0?null:`Desde ${o(r)}`}function u(r,e){return e?"Gratis":i(r)??"Precio por confirmar"}export{u as l,o as p};

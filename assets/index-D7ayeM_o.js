@@ -1,0 +1,1 @@
+const e="America/Mexico_City",i=new Intl.DateTimeFormat("es-MX",{timeZone:e,day:"2-digit",month:"long",year:"numeric",hour:"2-digit",minute:"2-digit",hour12:!0});function n(t){return i.format(typeof t=="string"?new Date(t):t)}export{n as f};

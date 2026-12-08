@@ -1,0 +1,1 @@
+function e(n){if(!n)return null;try{const i=new URL(n);return i.hostname==="upload.wikimedia.org"||i.hostname==="commons.wikimedia.org"?"Imagen: Wikimedia Commons · CC BY-SA 4.0":null}catch{return null}}export{e as i};

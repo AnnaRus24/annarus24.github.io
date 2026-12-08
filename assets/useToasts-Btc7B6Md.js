@@ -1,0 +1,1 @@
+import{r as o}from"./react-Dveocc_N.js";function i(){const[r,e]=o.useState([]),n=o.useCallback((s,t)=>{e(a=>[...a,{id:Date.now()+Math.random(),kind:s,message:t}])},[]),u=o.useCallback(s=>{e(t=>t.filter(a=>a.id!==s))},[]);return{toasts:r,pushToast:n,dismissToast:u}}export{i as u};

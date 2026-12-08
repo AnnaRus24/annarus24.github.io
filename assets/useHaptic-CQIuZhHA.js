@@ -1,0 +1,1 @@
+import{r as e}from"./react-Dveocc_N.js";function n(){const t=typeof navigator<"u"&&"vibrate"in navigator,r=e.useCallback(a=>{if(t)try{navigator.vibrate(a)}catch{}},[t]);return{isSupported:t,tap:(a=10)=>r(a),success:()=>r([40,30,40]),error:()=>r([180]),scan:()=>r([20,30,20,30,20])}}export{n as u};

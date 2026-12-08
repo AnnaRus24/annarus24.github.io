@@ -1,0 +1,489 @@
+<!DOCTYPE html><html lang="es" style="--bp-header-h: 146px;" class="bp-ya-vistamos"><head>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+
+    <!-- MOBILE-FIRST VIEWPORT (Boleto+ rule 24.2) -->
+    <!-- viewport-fit=cover → permite extender contenido bajo el notch (iOS). -->
+    <!-- maximum-scale=5 → permite zoom de accesibilidad (WCAG), sin 300% absurdo. -->
+    <!-- NO user-scalable=no → rompe WCAG. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5">
+
+    <!-- La aplicacion completa es web: no hay app movil ni de escritorio
+         (orden del operador, 2026-11-13: "esta aplicacion no existe").
+         Sin manifest, sin metas de app instalable y sin deep links: el
+         navegador no ofrece instalar el sitio ni dispara
+         `beforeinstallprompt`. El service worker SE QUEDA (push de /me/push,
+         cache de /api/v1/tickets/me y anti-SW-viejo). -->
+    <meta name="theme-color" content="#0F172A" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0F172A" media="(prefers-color-scheme: dark)">
+    <meta name="color-scheme" content="light dark">
+    <meta name="format-detection" content="telephone=no">
+
+    <!-- Icons (favicon del sitio web) -->
+    <link rel="icon" href="/favicon-v5.ico" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32-v5.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192-v5.png">
+
+    <!-- Preconnect to API origin for faster TTFB on first nav (rule 24.6) -->
+    <link rel="preconnect" href="/" crossorigin="">
+
+    <!-- Google Analytics 4 — snippet canónico de Google
+         (https://developers.google.com/tag-platform/gtagjs/install).
+         El ID se inyecta desde VITE_GA_MEASUREMENT_ID en build time (ver
+         apps/web/vite-env.d.ts y scripts/deploy-web.sh). Hardcoded como
+         fallback de seguridad: si falla el build-time injection, GA sigue
+         cargando con el ID real. Sincronizar con .env si cambia. -->
+    <script async="" src="https://utt.impactcdn.com/P-A8048925-5760-4084-bb2a-8b5ea9e4c2211.js"></script><script async="" src="https://utt.impactcdn.com/P-A8048925-5760-4084-bb2a-8b5ea9e4c2211.js"></script><script>
+      // Build-time replacement del ID (Vite procesa G-FK3WP9J843 durante build).
+      // Si el placeholder sigue literal aquí, significa que VITE_GA_MEASUREMENT_ID
+      // no estaba definido en build → GA no carga y tenemos un bug visible.
+      window.__GA_MEASUREMENT_ID__ = 'G-FK3WP9J843';
+    </script>
+    <script>
+      // GA DESPUÉS del load, no en el head.
+      //
+      // MEDIDO EL 2026-11-20 (operador: "Tarda mucho artículos al abrirse"):
+      // gtag/js son ~535 KB y en la primera visita competían por el ancho de
+      // banda contra el bundle de la app, que es lo que la persona está
+      // esperando. En Slow 4G el `<script async>` del head se quedaba ~2.7 s
+      // de la tubería. Los comandos `gtag()` de abajo hacen cola en
+      // `dataLayer` y gtag/js los procesa cuando llegue: medir 2 s tarde no
+      // pierde ninguna sesión.
+      (function () {
+        function cargarGa() {
+          // Guarda contra el doble script: el tag puede venir YA en el HTML
+          // (una captura del prerender que alcanzó a ejecutar el loader).
+          if (document.querySelector('script[src*="googletagmanager.com/gtag/js"]')) return;
+          var s = document.createElement('script');
+          s.async = true;
+          s.src = 'https://www.googletagmanager.com/gtag/js?id=' + window.__GA_MEASUREMENT_ID__;
+          document.head.appendChild(s);
+        }
+        if (document.readyState === 'complete') {
+          setTimeout(cargarGa, 0);
+        } else {
+          window.addEventListener('load', function () { setTimeout(cargarGa, 0); });
+        }
+      })();
+    </script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){ dataLayer.push(arguments); }
+      gtag('js', new Date());
+      gtag('config', 'G-FK3WP9J843', {
+        /**
+         * MEDIDO el 2026-10-27 (operador): *"El GA4 que ves es tuyo: 5,523
+         * pageviews de /admin, /login y /preview contra 1,747 de contenido en
+         * 36 días"*.
+         *
+         * Con `send_page_view` en `true` (el default) GA manda un page_view
+         * por CADA ruta, incluidas las del CMS y las de la aplicación: el
+         * tráfico de contenido quedaba diluido en el ruido de las pantallas
+         * internas.
+         *
+         * Por eso el page_view lo manda la app (`lib/ga.ts`), y solo para las
+         * rutas públicas: la decisión de qué se mide vive en un solo lugar y
+         * se puede cambiar sin tocar este snippet.
+         */
+        send_page_view: false,
+        // Custom dimensions para métricas mobile (Boleto+ rule 24.14)
+        custom_map: {
+          dimension1: 'device_type',
+          dimension2: 'network_type',
+          dimension3: 'viewport_width',
+          dimension4: 'is_pwa',
+          // Dimensiones de CONTENIDO. El operador debe crear estas 4
+          // dimensiones en la propiedad GA4 (G-FK3WP9J843) con los
+          // nombres EXACTOS `content_type`, `content_city`,
+          // `content_category`, `content_route` — ver
+          // docs/ga4-medicion.md. Si la dimensión no existe en la propiedad,
+          // GA4 ignora el valor (no rompe nada, pero no se ve en los
+          // informes).
+          dimension5: 'content_type',
+          dimension6: 'content_city',
+          dimension7: 'content_category',
+          dimension8: 'content_route',
+        },
+      });
+    </script>
+
+    <!-- Ticketmaster — programa de afiliados (Impact Radius).
+         MEDIDO el 2026-10-26: el verificador de Ticketmaster pide el script en el
+         <head> de la home POR EL HTML CRUDO (no ejecuta JS), asi que va aqui y
+         no en un componente React. Impact ID: P-A8048925-5760-4084-bb2a-8b5ea9e4c2211.
+         Verificacion de propiedad del sitio (2026-11-13): Impact la revisa
+         tambien por HTML crudo, asi que la etiqueta va aqui, no en React.
+         El snippet va verbatim (lo genero Ticketmaster): 'transformLinks' anade el
+         parametro de afiliado a los enlaces de Ticketmaster y 'trackImpression'
+         registra la visita. Si se edita a mano, se rompe la verificacion. -->
+    <!-- MEDIDO el 2026-11-16: el head lleva UN SOLO meta de verificacion.
+         Impact REGENERA el token en cada reintento del alta (0aa1b3ec ->
+         e83bdf43 -> c0111d0f) y verifica contra el que esta en pantalla.
+         Los tokens viejos ACUMULADOS se quedan en el git history; con mas de
+         uno en el head la verificacion FALLA (el verificador toma el primero
+         y no el suyo). Si el panel da un token nuevo, se REEMPLAZA este, no se
+         agrega. Token vigente: el de la pantalla de Fever. -->
+    <meta name="impact-site-verification" value="c0111d0f-6fb3-48bd-bec0-53ab15ff127a">
+    <script type="text/javascript">(function(i,m,p,a,c,t){c.ire_o=p;c[p]=c[p]||function(){(c[p].a=c[p].a||[]).push(arguments)};t=a.createElement(m);var z=a.getElementsByTagName(m)[0];t.async=1;t.src=i;z.parentNode.insertBefore(t,z)})('https://utt.impactcdn.com/P-A8048925-5760-4084-bb2a-8b5ea9e4c2211.js','script','impactStat',document,window);impactStat('transformLinks');impactStat('trackImpression');</script>
+
+    <!-- TravelPayouts Drive — programa de afiliados (viajes) — MEDIDO el 2026-11-18.
+         El snippet del panel del operador (app.travelpayouts.com → Programs 183 →
+         About → "Install Drive manually") es este, con su atributo `nowprocket`
+         (exclusión de Rocket Loader) y su `data-cmp-ab="2"`: va VERBATIM.
+         Lo que cambia es el DOMINIO: el panel da
+         `https://emridtdo.com/NjAyOTk1.js?s1=602995` y ese dominio NO EXISTE —
+         MEDIDO: NXDOMAIN en el resolver local y en Google DoH y Cloudflare DoH
+         (`Status:3`), o sea que el script NO cargaría nunca y Drive no mediría nada.
+         El propio bundle publico de TravelPayouts
+         (app.travelpayouts.com/assets/index-C_fQ_E1B.js) arma el snippet como
+         `https://${scriptDomain||"emrld.cc"}/<b64(id)>.js?t=<id>`: el dominio de la
+         cuenta cae a "emrld.cc" y el parametro es `t`. MEDIDO con nuestro id
+         (602995 → base64 "NjAyOTk1"):
+           · https://emrld.cc/NjAyOTk1.js?t=602995  → 200, 3870 B, text/javascript
+           · https://emrld.cc/chunk.Bbe0Jsrr.js      → 200, 202 KB (el módulo que
+             reescribe los enlaces de TP con la comisión)
+           · https://emrld.cc/NjAyOTk1.js?s1=602995 → 403 (AccessDenied: el bucket
+             exige `t`)
+         OJO: el script borra el `href` de los enlaces hacia dominios de
+         TravelPayouts (tp.media, tp.st, tpo.*, tpk.*, tpx.*, tpm.*) hasta que el
+         módulo los reescribe: si el módulo no carga, esos enlaces quedan vacíos.
+         Hoy el sitio no tiene enlaces de TravelPayouts, así que no hay riesgo.
+         Va en el head CRUDO (el panel lo pide en todas las páginas) y el deploy
+         lo inyecta también en los HTML prerenderizados que conserva. -->
+    <script nowprocket="" data-noptimize="1" data-cfasync="false" data-wpfc-render="false" seraph-accel-crit="1" data-no-defer="1" data-cmp-ab="2">(function () {var script = document.createElement("script");script.async = 1;script.setAttribute("data-cmp-ab","2");script.src = 'https://emrld.cc/NjAyOTk1.js?t=602995';document.head.appendChild(script);})();</script><script async="" data-cmp-ab="2" src="https://emrld.cc/NjAyOTk1.js?t=602995"></script><script async="" data-cmp-ab="2" src="https://emrld.cc/NjAyOTk1.js?t=602995"></script>
+
+    <!-- Inter Variable font — regla 24.6 (mejor LCP y consistencia cross-device). -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" media="all" onload="this.media='all'">
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      />
+    </noscript>
+
+    <!-- Open Graph + Twitter for shared event links -->
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Boleto+">
+    <meta property="og:locale" content="es_MX">
+    <meta name="twitter:card" content="summary_large_image">
+
+    <!--
+      Imagen por defecto de compartir: 1200x1200 con el isotipo de Boleto+.
+      Se genera con scripts/gen-share-og.sh; si cambias el logo, corre ese
+      script. NO edites a mano el archivo, y si cambias el lienzo actualiza
+      tambien width/height aqui y en prerender.ts (PREVIEW_IMAGE_WIDTH/HEIGHT):
+      las tres rutas de og:image tienen que decir lo mismo, o las apps
+      dimensionan la burbuja con medidas que no son las de la imagen.
+
+      POR QUE ESTA AQUI Y NO SOLO EN SEOHead: SEOHead corre en el cliente React,
+      y los consumidores de og:image NO ejecutan JS. WhatsApp, Slack, X,
+      Facebook e iMessage leen el HTML crudo que devuelve el servidor.
+
+      Ademas el prerender solo cubre los N articulos mas recientes
+      (apps/web/scripts/prerender.mjs), asi que el resto de las URLs servian el
+      `index.html` de la SPA, que no traia ninguna imagen: la tarjeta de
+      compartir salia sin logo y sin foto. Esta linea es el piso garantizado.
+
+      Cuadrada a proposito: las apps muestran la previsualizacion como thumbnail
+      cuadrado recortando los lados de una imagen ancha, y con 1200x630 el
+      recorte se comia el logo.
+
+      EL `?v=` NO ES ADORNITO (MEDIDO el 2026-11-04): WhatsApp, Telegram y
+      Facebook cachean la imagen POR SU URL. El archivo cambio de contenido
+      varias veces sin que cambiara la URL, y la app se quedo con su copia
+      vieja para siempre: por eso el operador reportaba "otra vez que no
+      aparece el logo" aunque el servidor sirviera bien la imagen. La version
+      es el sha256 del contenido de la tarjeta y la pone
+      `scripts/gen-share-og.sh` al regenerarla: no depende de que alguien se
+      acuerde. El valor vive en packages/api-types/src/tarjeta-marca.ts (el unico
+      lugar) y hay un test de espejo que falla si esta linea se queda atras.
+    -->
+    <meta property="og:image" content="https://boletoplus.com.mx/brand/share-og.jpg?v=c1694d87b2b0">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="1200">
+    <meta property="og:image:alt" content="Boleto+">
+    <meta name="twitter:image" content="https://boletoplus.com.mx/brand/share-og.jpg?v=c1694d87b2b0">
+    <meta name="twitter:image:alt" content="Boleto+">
+
+    <!-- Critical inlined CSS: minimal reset + safe-area vars + theme color
+         applied before the bundle paints so we avoid FOUC + layout shift.
+         BUILD_ID: 2026-10-27T18:14-ga4-content-dims - GA4 dimension5..8
+         Update detection: app/lib/sw-refresh.ts auto-reloads on new SW. -->
+    <script>
+      // FORCE-REFRESH: si hay un SW viejo, desregistrarlo y recargar.
+      // Se ejecuta antes de cualquier otro código para máxima efectividad.
+      // Bug fix: el check original solo disparaba si sw.scriptURL cambiaba.
+      // Pero vite-plugin-pwa regenera /sw.js cada build, asi que el URL
+      // queda IGUAL y el check nunca disparaba. Ahora verificamos el
+      // contenido del SW via fetch + comparacion de la constante SW_BUILD.
+      if ('serviceWorker' in navigator) {
+        (async () => {
+          try {
+            const reg = await navigator.serviceWorker.getRegistration();
+            if (reg && reg.active) {
+              // Lee el SW activo via fetch (texto de /sw.js) y extrae la
+              // version embebida. Si no se puede leer, asume version vieja.
+              let activeVersion = null;
+              try {
+                const swText = await fetch(reg.active.scriptURL, { cache: 'no-store' }).then((r) => r.text());
+                const m = swText.match(/\[boletoplus SW\]\s*([\w.\-:]+)/);
+                if (m) activeVersion = m[1];
+              } catch (_) {
+                // SW podría estar en proceso de activacion — no pasa nada,
+                // se actualizara cuando termine.
+              }
+              // La version esperada viene inyectada por vite-plugin-pwa en
+              // el HTML (un meta tag). Comparamos.
+              const expected = document
+                .querySelector('meta[name="sw-build"]')
+                ?.getAttribute('content');
+              if (activeVersion && expected && activeVersion !== expected) {
+                console.log('[bp] SW viejo detectado:', activeVersion, 'vs', expected);
+                await reg.unregister();
+                if ('caches' in window) {
+                  const keys = await caches.keys();
+                  await Promise.all(keys.map((k) => caches.delete(k)));
+                }
+                window.location.reload();
+              }
+            }
+          } catch (e) {
+            console.warn('[bp] SW check failed:', e);
+          }
+        })();
+      }
+    </script><script type="module" async="" src="//emrld.cc/chunk.CCLFpqug.js"></script>
+    <meta name="sw-build" content="v1.8.0-2026-12-05T20:55:01">
+    <!--
+      EL ANUNCIO NO SALE EN LA PRIMERA VISITA (operador, 2026-11-17):
+      "cuando entren nuevos usuarios la primera vez quiero que no aparezca
+      anuncio de plata, sino para siguientes navegaciones y experiencias".
+
+      Se decide AQUÍ, en el head y ANTES de la primera pintura, por dos
+      motivos que solo se cumplen en este punto:
+        1. un usuario NUEVO no ve el anuncio ni un destello (el CSS de abajo
+           lo oculta y el HTML prerenderizado ya llega con la regla);
+        2. uno que YA nos conoce lo ve desde el primer momento, sin salto de
+           layout al hidratar (si la decisión fuera de React, el anuncio
+           aparecería después y empujaría la página hacia abajo).
+
+      `bp-ya-vistamos` = este visitante ya nos conocía antes de esta carga.
+      `bp-anuncio-visible` = lo pone el componente cuando el visitante navega
+      dentro del sitio (la segunda vez que se ve la home en esta carga).
+    -->
+    <script>
+      try {
+        if (localStorage.getItem('bp-visita')) {
+          document.documentElement.classList.add('bp-ya-vistamos');
+        } else {
+          localStorage.setItem('bp-visita', '1');
+        }
+      } catch (e) {
+        /* Modo privado / sin localStorage: el anuncio se muestra siempre. */
+      }
+    </script>
+    <style>
+      :root {
+        --sat: env(safe-area-inset-top, 0px);
+        --sab: env(safe-area-inset-bottom, 0px);
+        --sal: env(safe-area-inset-left, 0px);
+        --sar: env(safe-area-inset-right, 0px);
+        --bg: #ffffff;
+        --fg: #0f172a;
+        --brand: #0f172a;
+        --brand-accent: #f59e0b;
+      }
+      html {
+        -webkit-text-size-adjust: 100%;
+        -moz-text-size-adjust: 100%;
+             text-size-adjust: 100%;
+        background: var(--bg);
+        color: var(--fg);
+      }
+      body {
+        margin: 0;
+        font-family:
+          ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+          'Helvetica Neue', Arial, sans-serif;
+        background: var(--bg);
+        color: var(--fg);
+        min-height: 100vh;
+        min-height: 100dvh;
+        overflow-x: hidden;
+        /* iOS Safari rule 24.9: global touch-action to remove 300ms tap delay. */
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+      }
+      #root {
+        min-height: 100vh;
+        min-height: 100dvh;
+      }
+      /* Skeleton screen shown until React mounts (rule 24.11: never spinners
+         largos; skeletons que muestren la estructura mientras carga). */
+      /* MEDIDO el 2026-10-17: el splash tapaba el header estatico del shell
+         (z-index 9999 sobre inset:0), asi que la pagina se veía igual de
+         vacia: con el splash encima no se veía ni el logo. Ahora arranca DEBAJO
+         del header —el alto del header en movil es 2.5rem de logo + 0.5rem de
+         padding x2 + 1px de borde = 4.5rem— y el skeleton sigue ocupando el
+         resto, que es lo que hace de splash. */
+      .app-skeleton {
+        position: fixed;
+        inset: 0;
+        top: 4.5rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--bg);
+        z-index: 9999;
+      }
+      @media (min-width: 640px) {
+        .app-skeleton {
+          top: 5.125rem;
+        }
+      }
+      @media (min-width: 1024px) {
+        .app-skeleton {
+          top: 5.5rem;
+        }
+      }
+      .app-skeleton-mark {
+        width: 56px;
+        height: 56px;
+        border-radius: 14px;
+        background: linear-gradient(
+          135deg,
+          var(--brand) 0%,
+          #1e293b 50%,
+          var(--brand-accent) 100%
+        );
+        opacity: 0.85;
+        animation: bp-pulse 1.4s ease-in-out infinite;
+      }
+      @keyframes bp-pulse {
+        0%,
+        100% {
+          transform: scale(1);
+          opacity: 0.85;
+        }
+        50% {
+          transform: scale(0.92);
+          opacity: 0.55;
+        }
+}
+
+    /* Header estatico del shell (ver el bloque dentro de #root).
+       MEDIDO el 2026-10-17: sin esto, toda ruta de la SPA servida como shell
+       —cualquier articulo sin prerender— se veia sin logo hasta que cargaba el
+       JS. Copia el alto y los colores de `Header.tsx` para que no haya salto. */
+    .bp-shell-header {
+      position: sticky;
+      top: 0;
+      /* Por encima del splash (9999): el logo es justo lo que el operador
+         complained que no aparecia. */
+      z-index: 10000;
+      display: flex;
+      width: 100%;
+      align-items: center;
+      gap: 0.5rem;
+      box-sizing: border-box;
+      padding: 0.5rem 1rem;
+      border-bottom: 1px solid #e2e8f0;
+      background: #fff;
+      font-family:
+        Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+        sans-serif;
+    }
+    .bp-shell-logo {
+      display: flex;
+      flex-shrink: 0;
+      align-items: center;
+      text-decoration: none;
+    }
+    .bp-shell-logo img {
+      height: 2.5rem;
+      width: auto;
+    }
+    @media (min-width: 640px) {
+      .bp-shell-header {
+        padding: 0.625rem 1rem;
+      }
+      .bp-shell-logo img {
+        height: 3rem;
+      }
+    }
+    @media (min-width: 1024px) {
+      .bp-shell-logo img {
+        height: 4rem;
+      }
+    }
+      .bp-shell-spacer {
+        flex: 1;
+      }
+      /* El anuncio de Plata Cards: oculto hasta que el visitante ya nos
+         conocía (`.bp-ya-vistamos`, lo pone el script del head) o hasta que
+         navega dentro del sitio (`.bp-anuncio-visible`, lo pone el
+         componente). Sin esta regla el anuncio sale en la primera visita,
+         que es justo lo que pidió el operador. */
+      #plata-banner-carousel {
+        display: none;
+      }
+      .bp-ya-vistamos #plata-banner-carousel,
+      .bp-anuncio-visible #plata-banner-carousel {
+        display: block;
+      }
+
+    .bp-shell-burger {
+      display: flex;
+      height: 2.75rem;
+      width: 2.75rem;
+      flex-shrink: 0;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.3125rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 9999px;
+      background: #fff;
+    }
+    .bp-shell-burger span {
+      display: block;
+      height: 2px;
+      width: 1.125rem;
+      border-radius: 2px;
+      background: #0f172a;
+    }
+
+    </style>
+    <title>Musica — eventos y artículos · Boleto+</title>
+    <script type="module" crossorigin="" src="/assets/index-C_fQ_E1B.js"></script>
+    <link rel="modulepreload" crossorigin="" href="/assets/vendor-DxjgQgXm.js">
+    <link rel="modulepreload" crossorigin="" href="/assets/react-Dveocc_N.js">
+    <link rel="modulepreload" crossorigin="" href="/assets/router-BtTEjaV7.js">
+    <link rel="modulepreload" crossorigin="" href="/assets/icons-CUyPc2uu.js">
+    <link rel="stylesheet" crossorigin="" href="/assets/index-DpxMuN_J.css">
+  <script id="vite-plugin-pwa:register-sw" src="/registerSW.js"></script><link rel="modulepreload" as="script" crossorigin="" href="/assets/LandingPage-cf2hDzPk.js"><link rel="modulepreload" as="script" crossorigin="" href="/assets/orden-tarjetas-CX74nbtl.js"><link rel="modulepreload" as="script" crossorigin="" href="/assets/Carousel-Dv8XZ2V_.js"><link rel="modulepreload" as="script" crossorigin="" href="/assets/EventCard-0yjupW4H.js"><link rel="modulepreload" as="script" crossorigin="" href="/assets/gratis-BS9zI9Bv.js"><link rel="modulepreload" as="script" crossorigin="" href="/assets/precio-D0NUwOvO.js"><link rel="modulepreload" as="script" crossorigin="" href="/assets/sello-evento-Bu5alnjf.js"><link rel="modulepreload" as="script" crossorigin="" href="/assets/evento-estado-ClJnPEp4.js"><link rel="modulepreload" as="script" crossorigin="" href="/assets/fecha-tarjeta-coTbucov.js"><link rel="modulepreload" as="script" crossorigin="" href="/assets/CardPhoto-DJszeXrO.js"><link rel="modulepreload" as="script" crossorigin="" href="/assets/thumbnail-CdXIduo_.js"><link rel="modulepreload" as="script" crossorigin="" href="/assets/PortalCard-DRJN01rT.js"><link rel="modulepreload" as="script" crossorigin="" href="/assets/CorazonWishlist-COpvSpm0.js"><link rel="modulepreload" as="script" crossorigin="" href="/assets/SourceBadge-93lNgSph.js"><link rel="modulepreload" as="script" crossorigin="" href="/assets/QuickPickBanner-CV18GC0t.js"><link rel="modulepreload" as="script" crossorigin="" href="/assets/cityHref-2_m8yHKL.js"><meta name="description" content="Todos los artículos editoriales de Boleto+ Hoy sobre Musica. Guías, entrevistas, rankings y análisis del equipo editorial mexicano."><meta property="og:title" content="Musica — eventos y artículos · Boleto+"><meta name="twitter:title" content="Musica — eventos y artículos · Boleto+"><meta property="og:description" content="Todos los artículos editoriales de Boleto+ Hoy sobre Musica. Guías, entrevistas, rankings y análisis del equipo editorial mexicano."><meta name="twitter:description" content="Todos los artículos editoriales de Boleto+ Hoy sobre Musica. Guías, entrevistas, rankings y análisis del equipo editorial mexicano."><link rel="canonical" href="https://boletoplus.com.mx/hoy/tag/musica"><script type="module" async="" src="//emrld.cc/chunk.CCLFpqug.js"></script><script async="" src="https://www.googletagmanager.com/gtag/js?id=G-FK3WP9J843"></script><link rel="modulepreload" as="script" crossorigin="" href="/assets/TagPage-CeQYGnJ0.js"><link rel="modulepreload" as="script" crossorigin="" href="/assets/EditorialCard-SRS0CFme.js"><meta property="og:url" content="https://boletoplus.com.mx/hoy/tag/musica"><script type="application/ld+json" data-seo-jsonld="true">{"@context":"https://schema.org","name":"Musica — eventos y artículos","description":"Todos los artículos editoriales de Boleto+ Hoy sobre Musica. Guías, entrevistas, rankings y análisis del equipo editorial mexicano.","url":"https://boletoplus.com.mx/hoy/tag/musica","@type":"CollectionPage","breadcrumb":{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Inicio","item":"https://boletoplus.com.mx/"},{"@type":"ListItem","position":2,"name":"Boleto+ Hoy","item":"https://boletoplus.com.mx/hoy"},{"@type":"ListItem","position":3,"name":"Musica","item":"https://boletoplus.com.mx/hoy/tag/musica"}]}}</script></head>
+  <body>
+    <div id="root"><header id="encabezado-sitio" class="sticky top-0 z-40 w-full border-b border-slate-200 bg-white"><div class="mx-auto flex max-w-7xl items-center gap-1 px-2 py-2 sm:py-2.5 md:px-4 relative"><a class="flex flex-shrink-0 items-center gap-2" aria-label="Inicio — Boleto+" data-link="home-logo" href="/"><img src="/logo_principal.jpg" alt="Boleto+" class="h-6 w-auto sm:h-9 md:h-10 lg:h-16" width="192" height="67" decoding="async"></a><div class="flex flex-shrink-0 items-center gap-1 lg:hidden" data-link-group="iconos-fever"><a aria-label="Buscar" title="Buscar" class="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition hover:bg-slate-100 sm:h-9 sm:w-9" data-link="header-buscar" href="/search"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search h-4 w-4 sm:h-[18px] sm:w-[18px]" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg></a></div><div class="relative flex-shrink-0" data-city-switcher="true"><button type="button" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 sm:h-9 sm:w-9 md:h-10 md:w-auto md:gap-1.5 md:px-2.5 md:text-sm" aria-haspopup="listbox" aria-expanded="false" aria-label="Cambiar ciudad (actual: Ciudad de México)"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-4 w-4" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"></path><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z"></path></svg><span class="hidden min-w-0 truncate font-semibold md:inline md:max-w-[7rem]">Ciudad de México</span><span class="hidden md:inline" aria-hidden="true">▾</span></button></div><div class="flex flex-shrink-0 items-center gap-1 lg:hidden" data-link-group="iconos-fever-derecha"><a aria-label="Mis favoritos" title="Mis favoritos" class="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition hover:bg-slate-100 sm:h-9 sm:w-9" data-link="header-wishlist" href="/me/wishlist"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-heart h-4 w-4 sm:h-[18px] sm:w-[18px]" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"></path></svg></a><a aria-label="Iniciar sesión" title="Iniciar sesión" class="inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-700 transition hover:bg-slate-100 sm:h-9 sm:w-9" data-link="header-sesion" href="/login"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-4 w-4" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z"></path></svg></a></div><div class="flex-1 lg:hidden"></div><div class="flex items-center lg:hidden xl:flex xl:ml-auto"><button type="button" aria-expanded="false" aria-haspopup="true" aria-label="Categorías" class="
+          inline-flex h-10 shrink-0 items-center gap-1 rounded-full border px-2 text-xs font-medium transition sm:text-sm
+          lg:gap-1.5 lg:px-3.5
+          border-slate-300 text-slate-700 hover:border-slate-900 hover:text-slate-900
+        " data-link="categorias-dropdown"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layout-grid h-4 w-4" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"></rect><rect width="7" height="7" x="14" y="3" rx="1"></rect><rect width="7" height="7" x="14" y="14" rx="1"></rect><rect width="7" height="7" x="3" y="14" rx="1"></rect></svg><span class="hidden xl:inline">Categorías</span><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down h-3 w-3 sm:h-3.5 sm:w-3.5 transition-transform " aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button></div><button type="button" aria-label="Abrir menú" aria-expanded="false" class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-slate-300 text-slate-700 hover:border-slate-900 lg:hidden"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5M3.75 17.25h16.5"></path></svg></button><nav class="hidden items-center gap-1 text-sm lg:flex lg:ml-auto xl:ml-0"><div class="relative"><button type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Iniciar sesión" title="Iniciar sesión" class="inline-flex h-9 w-9 items-center justify-center rounded-full border transition border-slate-300 text-slate-700 hover:border-slate-900 hover:text-slate-900" data-link-group="user-auth"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-[18px] w-[18px]" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg></button></div><span class="mx-2 h-6 w-px bg-slate-200" aria-hidden="true"></span><div class="relative"><button type="button" aria-haspopup="dialog" aria-expanded="false" class="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition text-slate-600 hover:bg-slate-100 hover:text-slate-900" data-link="partner-organizers"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-3.5 w-3.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h6.75M9 12.75h6.75M9 18.75h6.75"></path></svg>Organizadores</button></div><div class="relative"><button type="button" aria-haspopup="dialog" aria-expanded="false" class="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition text-slate-600 hover:bg-slate-100 hover:text-slate-900" data-link="partner-influencers"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-3.5 w-3.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m15.75 10.5 4.72-4.72a.75.75 0 0 1 1.28.53v11.38a.75.75 0 0 1-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 0 0 2.25-2.25v-9a2.25 2.25 0 0 0-2.25-2.25h-9A2.25 2.25 0 0 0 2.25 7.5v9a2.25 2.25 0 0 0 2.25 2.25Z"></path></svg>Influencers</button></div></nav></div><div class="hidden md:block"><nav aria-label="Categorías" class="border-b border-slate-200 bg-white"><div class="mx-auto flex max-w-7xl items-center gap-1 px-3 py-1.5 sm:px-4 sm:py-2"><div class="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto scrollbar-hide md:gap-1"><a class="flex h-9 flex-shrink-0 items-center rounded-full px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-100 sm:h-10 sm:px-2.5 sm:text-[13px] lg:px-3 lg:text-sm" href="/cdmx/conciertos">Conciertos</a><a class="flex h-9 flex-shrink-0 items-center rounded-full px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-100 sm:h-10 sm:px-2.5 sm:text-[13px] lg:px-3 lg:text-sm" href="/cdmx/teatro">Teatro</a><a class="flex h-9 flex-shrink-0 items-center rounded-full px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-100 sm:h-10 sm:px-2.5 sm:text-[13px] lg:px-3 lg:text-sm" href="/cdmx/cine">Cine</a><a class="flex h-9 flex-shrink-0 items-center rounded-full px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-100 sm:h-10 sm:px-2.5 sm:text-[13px] lg:px-3 lg:text-sm" href="/cdmx/restaurantes">Restaurantes</a><a class="flex h-9 flex-shrink-0 items-center rounded-full px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-100 sm:h-10 sm:px-2.5 sm:text-[13px] lg:px-3 lg:text-sm" href="/cdmx/festivales">Festivales/Ferias</a><a class="flex h-9 flex-shrink-0 items-center rounded-full px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-100 sm:h-10 sm:px-2.5 sm:text-[13px] lg:px-3 lg:text-sm" href="/cdmx/deportes">Deportes</a><a class="flex h-9 flex-shrink-0 items-center rounded-full px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-100 sm:h-10 sm:px-2.5 sm:text-[13px] lg:px-3 lg:text-sm" href="/cdmx/museos">Museos</a><a class="flex h-9 flex-shrink-0 items-center rounded-full px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-100 sm:h-10 sm:px-2.5 sm:text-[13px] lg:px-3 lg:text-sm" href="/guadalajara/educacion">Educación</a><a class="flex h-9 flex-shrink-0 items-center rounded-full px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-100 sm:h-10 sm:px-2.5 sm:text-[13px] lg:px-3 lg:text-sm" href="/cdmx/negocios">Negocios</a><a class="flex h-9 flex-shrink-0 items-center rounded-full px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-100 sm:h-10 sm:px-2.5 sm:text-[13px] lg:px-3 lg:text-sm" href="/cdmx/moda">Moda y Estilo de Vida</a><a class="flex h-9 flex-shrink-0 items-center rounded-full px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-100 sm:h-10 sm:px-2.5 sm:text-[13px] lg:px-3 lg:text-sm" href="/cdmx/libros">Libros</a><a class="flex h-9 flex-shrink-0 items-center rounded-full px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-100 sm:h-10 sm:px-2.5 sm:text-[13px] lg:px-3 lg:text-sm" href="/queretaro/exposiciones">Exposiciones</a><a class="flex h-9 flex-shrink-0 items-center rounded-full px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-100 sm:h-10 sm:px-2.5 sm:text-[13px] lg:px-3 lg:text-sm" href="/cdmx/fiesta">Fiestas y vida nocturna</a><a class="flex h-9 flex-shrink-0 items-center rounded-full px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-100 sm:h-10 sm:px-2.5 sm:text-[13px] lg:px-3 lg:text-sm" href="/cdmx/filmoteca">Filmoteca</a><a class="flex h-9 flex-shrink-0 items-center rounded-full px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-100 sm:h-10 sm:px-2.5 sm:text-[13px] lg:px-3 lg:text-sm" href="/cdmx/turismo">Turismo</a></div><div class="flex flex-shrink-0 items-center gap-1 pl-2 sm:gap-2"><div class="relative"><button type="button" aria-label="Más categorías" aria-haspopup="menu" aria-expanded="false" class="flex h-9 items-center gap-1 rounded-full px-2.5 text-[13px] font-medium transition sm:h-10 sm:px-3 sm:text-sm text-slate-500 hover:bg-slate-100 hover:text-slate-700"><span aria-hidden="true">•••</span><span class="hidden sm:inline">Más</span></button></div><button type="button" aria-label="Buscar" class="inline-flex h-9 w-9 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 sm:h-10"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-4 w-4 sm:h-5 sm:w-5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m21 21-4.3-4.3M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0Z"></path></svg></button></div></div></nav></div></header><div class="pb-[calc(64px+env(safe-area-inset-bottom,0px))] md:pb-0"><div class="min-h-screen-dvh bg-slate-50" style="overscroll-behavior-y: contain;"><main class="mx-auto max-w-7xl px-4 py-8"><nav aria-label="Breadcrumb" class="mb-4 text-xs text-slate-500"><a class="hover:text-slate-900" href="/">Inicio</a><span class="mx-1.5">/</span><a class="hover:text-slate-900" href="/hoy">Boleto+ Hoy</a><span class="mx-1.5">/</span><span class="text-slate-700">#Musica</span></nav><header class="mb-8 border-b border-slate-200 pb-6"><p class="text-sm font-medium uppercase tracking-wide text-brand-primary">Tag editorial</p><h1 class="mt-1 text-3xl font-bold text-slate-900 sm:text-4xl">#Musica</h1><p class="mt-2 max-w-2xl text-slate-600">Todos los artículos editoriales de Boleto+ Hoy sobre Musica. Guías, entrevistas, rankings y análisis del equipo editorial mexicano.</p><p class="mt-3 text-sm text-slate-500"><span>7 artículos</span></p></header><section><h2 class="mb-4 text-xl font-bold text-slate-900">Artículos editoriales</h2><div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3"><a class="group relative flex h-full w-full flex-col overflow-hidden rounded-xl bg-white shadow-[0_10px_30px_-12px_rgba(15,23,42,0.35)] ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-14px_rgba(15,23,42,0.45)] hover:ring-slate-300 " href="/hoy/niall-horan-palacio-deportes-mayo-2027"><div class="relative w-full shrink-0 overflow-hidden bg-gradient-to-br from-[#2D2643] via-[#1F0954] to-[#0f0420] aspect-[16/9]"><picture class="absolute inset-0 block h-full w-full"><source type="image/webp" srcset="https://boletoplus.com.mx/uploads/articles/2026/11/558d4ff3-037e-49ff-b77f-5305b09faaea-card-360.webp 360w, https://boletoplus.com.mx/uploads/articles/2026/11/558d4ff3-037e-49ff-b77f-5305b09faaea-card-600.webp 600w, https://boletoplus.com.mx/uploads/articles/2026/11/558d4ff3-037e-49ff-b77f-5305b09faaea-card-900.webp 900w" sizes="(min-width: 1280px) 300px, (min-width: 768px) 260px, (min-width: 640px) 200px, 165px"><img src="https://boletoplus.com.mx/uploads/articles/2026/11/558d4ff3-037e-49ff-b77f-5305b09faaea-card.jpg" alt="Niall Horan se presenta el 7 de mayo de 2027 en el Palacio de los Deportes" class="absolute inset-0 h-full w-full object-contain" loading="lazy" decoding="async"></picture><div class="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/45 to-transparent"></div><div class="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/35 to-transparent"></div><div class="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-1.5 p-2"><span class="inline-flex items-center rounded-sm px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] backdrop-blur bg-slate-900 text-white min-w-0 truncate">conciertos</span></div><div class="absolute inset-x-0 bottom-0 z-10 flex items-end justify-end gap-1.5 p-2"><button type="button" aria-label="Agregar a favoritos" aria-pressed="false" class="inline-flex h-9 w-9 items-center justify-center rounded-full shadow-sm transition bg-white/90 text-slate-700 hover:bg-white "><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715 1.607-2.377 2.733-4.313 2.733C4.4 9.216 2.3 11.235 2.3 13.75c0 7.22 9 12 9 12s9-4.78 9-12Z"></path></svg></button></div></div><div class="flex flex-1 flex-col px-3 pb-2.5 pt-2"><h3 class="line-clamp-2 min-h-[2.2rem] text-[14px] font-semibold leading-[1.28] text-[#1F0954]" style="font-family: Georgia, serif;">Niall Horan se presenta el 7 de mayo de 2027 en el Palacio de los Deportes</h3><p class="mt-2 line-clamp-1 min-h-[0.95rem] text-[11px] font-medium leading-[1.35] text-[#240952]/70">7 may 2027</p><p class="mt-1 line-clamp-1 min-h-[1rem] text-[11px] font-semibold leading-[1.3] text-[#1F0954]">Precio por confirmar</p></div></a><a class="group relative flex h-full w-full flex-col overflow-hidden rounded-xl bg-white shadow-[0_10px_30px_-12px_rgba(15,23,42,0.35)] ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-14px_rgba(15,23,42,0.45)] hover:ring-slate-300 " href="/hoy/diplo-autodromo-hermanos-rodriguez-2027"><div class="relative w-full shrink-0 overflow-hidden bg-gradient-to-br from-[#2D2643] via-[#1F0954] to-[#0f0420] aspect-[16/9]"><picture class="absolute inset-0 block h-full w-full"><source type="image/webp" srcset="https://boletoplus.com.mx/uploads/articles/2026/10/0dc2ca26-84eb-4c22-87a6-e4442ba172b4-card-360.webp 360w, https://boletoplus.com.mx/uploads/articles/2026/10/0dc2ca26-84eb-4c22-87a6-e4442ba172b4-card-600.webp 600w, https://boletoplus.com.mx/uploads/articles/2026/10/0dc2ca26-84eb-4c22-87a6-e4442ba172b4-card-900.webp 900w" sizes="(min-width: 1280px) 300px, (min-width: 768px) 260px, (min-width: 640px) 200px, 165px"><img src="https://boletoplus.com.mx/uploads/articles/2026/10/0dc2ca26-84eb-4c22-87a6-e4442ba172b4-card.jpg" alt="Diplo anuncia show en la Ciudad de Mexico para el 10 de enero de 2027" class="absolute inset-0 h-full w-full object-contain" loading="lazy" decoding="async"></picture><div class="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/45 to-transparent"></div><div class="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/35 to-transparent"></div><div class="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-1.5 p-2"><span class="inline-flex items-center rounded-sm px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] backdrop-blur bg-slate-900 text-white min-w-0 truncate">conciertos</span></div><div class="absolute inset-x-0 bottom-0 z-10 flex items-end justify-end gap-1.5 p-2"><button type="button" aria-label="Agregar a favoritos" aria-pressed="false" class="inline-flex h-9 w-9 items-center justify-center rounded-full shadow-sm transition bg-white/90 text-slate-700 hover:bg-white "><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715 1.607-2.377 2.733-4.313 2.733C4.4 9.216 2.3 11.235 2.3 13.75c0 7.22 9 12 9 12s9-4.78 9-12Z"></path></svg></button></div></div><div class="flex flex-1 flex-col px-3 pb-2.5 pt-2"><h3 class="line-clamp-2 min-h-[2.2rem] text-[14px] font-semibold leading-[1.28] text-[#1F0954]" style="font-family: Georgia, serif;">Diplo anuncia show en la Ciudad de Mexico para el 10 de enero de 2027</h3><p class="mt-2 line-clamp-1 min-h-[0.95rem] text-[11px] font-medium leading-[1.35] text-[#240952]/70">10 ene 2027</p><p class="mt-1 line-clamp-1 min-h-[1rem] text-[11px] font-semibold leading-[1.3] text-[#1F0954]">Precio por confirmar</p></div></a><a class="group relative flex h-full w-full flex-col overflow-hidden rounded-xl bg-white shadow-[0_10px_30px_-12px_rgba(15,23,42,0.35)] ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-14px_rgba(15,23,42,0.45)] hover:ring-slate-300 " href="/hoy/fontaines-dc-pepsi-center-cdmx-2027"><div class="relative w-full shrink-0 overflow-hidden bg-gradient-to-br from-[#2D2643] via-[#1F0954] to-[#0f0420] aspect-[16/9]"><picture class="absolute inset-0 block h-full w-full"><source type="image/webp" srcset="https://boletoplus.com.mx/uploads/articles/2026/10/011bab6c-e9a3-4247-b96c-45e9ba207438-card-360.webp 360w, https://boletoplus.com.mx/uploads/articles/2026/10/011bab6c-e9a3-4247-b96c-45e9ba207438-card-600.webp 600w, https://boletoplus.com.mx/uploads/articles/2026/10/011bab6c-e9a3-4247-b96c-45e9ba207438-card-900.webp 900w" sizes="(min-width: 1280px) 300px, (min-width: 768px) 260px, (min-width: 640px) 200px, 165px"><img src="https://boletoplus.com.mx/uploads/articles/2026/10/011bab6c-e9a3-4247-b96c-45e9ba207438-card.jpg" alt="Fontaines D.C. regresa al Pepsi Center WTC de la Ciudad de Mexico en 2027" class="absolute inset-0 h-full w-full object-contain" loading="lazy" decoding="async"></picture><div class="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/45 to-transparent"></div><div class="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/35 to-transparent"></div><div class="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-1.5 p-2"><span class="inline-flex items-center rounded-sm px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] backdrop-blur bg-slate-900 text-white min-w-0 truncate">conciertos</span></div><div class="absolute inset-x-0 bottom-0 z-10 flex items-end justify-end gap-1.5 p-2"><button type="button" aria-label="Agregar a favoritos" aria-pressed="false" class="inline-flex h-9 w-9 items-center justify-center rounded-full shadow-sm transition bg-white/90 text-slate-700 hover:bg-white "><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715 1.607-2.377 2.733-4.313 2.733C4.4 9.216 2.3 11.235 2.3 13.75c0 7.22 9 12 9 12s9-4.78 9-12Z"></path></svg></button></div></div><div class="flex flex-1 flex-col px-3 pb-2.5 pt-2"><h3 class="line-clamp-2 min-h-[2.2rem] text-[14px] font-semibold leading-[1.28] text-[#1F0954]" style="font-family: Georgia, serif;">Fontaines D.C. regresa al Pepsi Center WTC de la Ciudad de Mexico en 2027</h3><p class="mt-2 line-clamp-1 min-h-[0.95rem] text-[11px] font-medium leading-[1.35] text-[#240952]/70">25 mar 2027</p><p class="mt-1 line-clamp-1 min-h-[1rem] text-[11px] font-semibold leading-[1.3] text-[#1F0954]">Desde $800</p></div></a><a class="group relative flex h-full w-full flex-col overflow-hidden rounded-xl bg-white shadow-[0_10px_30px_-12px_rgba(15,23,42,0.35)] ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-14px_rgba(15,23,42,0.45)] hover:ring-slate-300 " href="/hoy/morat-palacio-deportes-noviembre-2026"><div class="relative w-full shrink-0 overflow-hidden bg-gradient-to-br from-[#2D2643] via-[#1F0954] to-[#0f0420] aspect-[16/9]"><picture class="absolute inset-0 block h-full w-full"><source type="image/webp" srcset="https://boletoplus.com.mx/uploads/articles/2026/10/0722a20d-2390-43b2-b78e-6216dd73f187-card-360.webp 360w, https://boletoplus.com.mx/uploads/articles/2026/10/0722a20d-2390-43b2-b78e-6216dd73f187-card-600.webp 600w, https://boletoplus.com.mx/uploads/articles/2026/10/0722a20d-2390-43b2-b78e-6216dd73f187-card-900.webp 900w" sizes="(min-width: 1280px) 300px, (min-width: 768px) 260px, (min-width: 640px) 200px, 165px"><img src="https://boletoplus.com.mx/uploads/articles/2026/10/0722a20d-2390-43b2-b78e-6216dd73f187-card.jpg" alt="Morat regresa a la Ciudad de Mexico con fechas en el Palacio de los Deportes" class="absolute inset-0 h-full w-full object-contain" loading="lazy" decoding="async"></picture><div class="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/45 to-transparent"></div><div class="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/35 to-transparent"></div><div class="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-1.5 p-2"><span class="inline-flex items-center rounded-sm px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] backdrop-blur bg-slate-900 text-white min-w-0 truncate">conciertos</span></div><div class="absolute inset-x-0 bottom-0 z-10 flex items-end justify-end gap-1.5 p-2"><button type="button" aria-label="Agregar a favoritos" aria-pressed="false" class="inline-flex h-9 w-9 items-center justify-center rounded-full shadow-sm transition bg-white/90 text-slate-700 hover:bg-white "><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715 1.607-2.377 2.733-4.313 2.733C4.4 9.216 2.3 11.235 2.3 13.75c0 7.22 9 12 9 12s9-4.78 9-12Z"></path></svg></button></div></div><div class="flex flex-1 flex-col px-3 pb-2.5 pt-2"><h3 class="line-clamp-2 min-h-[2.2rem] text-[14px] font-semibold leading-[1.28] text-[#1F0954]" style="font-family: Georgia, serif;">Morat regresa a la Ciudad de Mexico con fechas en el Palacio de los Deportes</h3><p class="mt-2 line-clamp-1 min-h-[0.95rem] text-[11px] font-medium leading-[1.35] text-[#240952]/70">6 nov 2026</p><p class="mt-1 line-clamp-1 min-h-[1rem] text-[11px] font-semibold leading-[1.3] text-[#1F0954]">Precio por confirmar</p></div></a><a class="group relative flex h-full w-full flex-col overflow-hidden rounded-xl bg-white shadow-[0_10px_30px_-12px_rgba(15,23,42,0.35)] ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-14px_rgba(15,23,42,0.45)] hover:ring-slate-300 " href="/hoy/niall-horan-palacio-deportes-2027"><div class="relative w-full shrink-0 overflow-hidden bg-gradient-to-br from-[#2D2643] via-[#1F0954] to-[#0f0420] aspect-[16/9]"><picture class="absolute inset-0 block h-full w-full"><source type="image/webp" srcset="https://boletoplus.com.mx/uploads/articles/2026/10/5bddd403-877d-4b95-bad0-6308b3c2c138-card-360.webp 360w, https://boletoplus.com.mx/uploads/articles/2026/10/5bddd403-877d-4b95-bad0-6308b3c2c138-card-600.webp 600w, https://boletoplus.com.mx/uploads/articles/2026/10/5bddd403-877d-4b95-bad0-6308b3c2c138-card-900.webp 900w" sizes="(min-width: 1280px) 300px, (min-width: 768px) 260px, (min-width: 640px) 200px, 165px"><img src="https://boletoplus.com.mx/uploads/articles/2026/10/5bddd403-877d-4b95-bad0-6308b3c2c138-card.jpg" alt="Niall Horan regresa a la Ciudad de Mexico el 7 de mayo de 2027" class="absolute inset-0 h-full w-full object-contain" loading="lazy" decoding="async"></picture><div class="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/45 to-transparent"></div><div class="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/35 to-transparent"></div><div class="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-1.5 p-2"><span class="inline-flex items-center rounded-sm px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] backdrop-blur bg-slate-900 text-white min-w-0 truncate">conciertos</span></div><div class="absolute inset-x-0 bottom-0 z-10 flex items-end justify-end gap-1.5 p-2"><button type="button" aria-label="Agregar a favoritos" aria-pressed="false" class="inline-flex h-9 w-9 items-center justify-center rounded-full shadow-sm transition bg-white/90 text-slate-700 hover:bg-white "><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715 1.607-2.377 2.733-4.313 2.733C4.4 9.216 2.3 11.235 2.3 13.75c0 7.22 9 12 9 12s9-4.78 9-12Z"></path></svg></button></div></div><div class="flex flex-1 flex-col px-3 pb-2.5 pt-2"><h3 class="line-clamp-2 min-h-[2.2rem] text-[14px] font-semibold leading-[1.28] text-[#1F0954]" style="font-family: Georgia, serif;">Niall Horan regresa a la Ciudad de Mexico el 7 de mayo de 2027</h3><p class="mt-2 line-clamp-1 min-h-[0.95rem] text-[11px] font-medium leading-[1.35] text-[#240952]/70">7 may 2027</p><p class="mt-1 line-clamp-1 min-h-[1rem] text-[11px] font-semibold leading-[1.3] text-[#1F0954]">Desde $1k</p></div></a><a class="group relative flex h-full w-full flex-col overflow-hidden rounded-xl bg-white shadow-[0_10px_30px_-12px_rgba(15,23,42,0.35)] ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-14px_rgba(15,23,42,0.45)] hover:ring-slate-300 " href="/hoy/dimitri-vegas-like-mike-plaza-toros-mexico-2026"><div class="relative w-full shrink-0 overflow-hidden bg-gradient-to-br from-[#2D2643] via-[#1F0954] to-[#0f0420] aspect-[16/9]"><picture class="absolute inset-0 block h-full w-full"><source type="image/webp" srcset="https://boletoplus.com.mx/uploads/articles/2026/10/5f17f384-a114-490c-bfd7-b69326767e2e-card-360.webp 360w, https://boletoplus.com.mx/uploads/articles/2026/10/5f17f384-a114-490c-bfd7-b69326767e2e-card-600.webp 600w, https://boletoplus.com.mx/uploads/articles/2026/10/5f17f384-a114-490c-bfd7-b69326767e2e-card-900.webp 900w" sizes="(min-width: 1280px) 300px, (min-width: 768px) 260px, (min-width: 640px) 200px, 165px"><img src="https://boletoplus.com.mx/uploads/articles/2026/10/5f17f384-a114-490c-bfd7-b69326767e2e-card.jpg" alt="Dimitri Vegas &amp; Like Mike en La México el 31 de octubre" class="absolute inset-0 h-full w-full object-contain" loading="lazy" decoding="async"></picture><div class="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/45 to-transparent"></div><div class="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/35 to-transparent"></div><div class="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-1.5 p-2"><span class="inline-flex items-center rounded-sm px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] backdrop-blur bg-slate-900 text-white min-w-0 truncate">conciertos</span></div><div class="absolute inset-x-0 bottom-0 z-10 flex items-end justify-end gap-1.5 p-2"><button type="button" aria-label="Agregar a favoritos" aria-pressed="false" class="inline-flex h-9 w-9 items-center justify-center rounded-full shadow-sm transition bg-white/90 text-slate-700 hover:bg-white "><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715 1.607-2.377 2.733-4.313 2.733C4.4 9.216 2.3 11.235 2.3 13.75c0 7.22 9 12 9 12s9-4.78 9-12Z"></path></svg></button></div></div><div class="flex flex-1 flex-col px-3 pb-2.5 pt-2"><h3 class="line-clamp-2 min-h-[2.2rem] text-[14px] font-semibold leading-[1.28] text-[#1F0954]" style="font-family: Georgia, serif;">Dimitri Vegas &amp; Like Mike en La México el 31 de octubre</h3><p class="mt-2 line-clamp-1 min-h-[0.95rem] text-[11px] font-medium leading-[1.35] text-[#240952]/70">31 oct 2026</p><p class="mt-1 line-clamp-1 min-h-[1rem] text-[11px] font-semibold leading-[1.3] text-[#1F0954]">Precio por confirmar</p></div></a><a class="group relative flex h-full w-full flex-col overflow-hidden rounded-xl bg-white shadow-[0_10px_30px_-12px_rgba(15,23,42,0.35)] ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:shadow-[0_18px_38px_-14px_rgba(15,23,42,0.45)] hover:ring-slate-300 " href="/hoy/ultra-mexico-2026-estadio-banorte"><div class="relative w-full shrink-0 overflow-hidden bg-gradient-to-br from-[#2D2643] via-[#1F0954] to-[#0f0420] aspect-[16/9]"><picture class="absolute inset-0 block h-full w-full"><source type="image/webp" srcset="https://boletoplus.com.mx/uploads/articles/2026/10/39d080ea-f9b3-446a-b853-7ee331f954d3-card-360.webp 360w, https://boletoplus.com.mx/uploads/articles/2026/10/39d080ea-f9b3-446a-b853-7ee331f954d3-card-600.webp 600w, https://boletoplus.com.mx/uploads/articles/2026/10/39d080ea-f9b3-446a-b853-7ee331f954d3-card-900.webp 900w" sizes="(min-width: 1280px) 300px, (min-width: 768px) 260px, (min-width: 640px) 200px, 165px"><img src="https://boletoplus.com.mx/uploads/articles/2026/10/39d080ea-f9b3-446a-b853-7ee331f954d3-card.jpg" alt="Ultra México 2026: 7 y 8 de noviembre en el Estadio Banorte" class="absolute inset-0 h-full w-full object-contain" loading="lazy" decoding="async"></picture><div class="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/45 to-transparent"></div><div class="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/35 to-transparent"></div><div class="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-1.5 p-2"><span class="inline-flex items-center rounded-sm px-2 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] backdrop-blur bg-slate-900 text-white min-w-0 truncate">conciertos</span></div><div class="absolute inset-x-0 bottom-0 z-10 flex items-end justify-end gap-1.5 p-2"><button type="button" aria-label="Agregar a favoritos" aria-pressed="false" class="inline-flex h-9 w-9 items-center justify-center rounded-full shadow-sm transition bg-white/90 text-slate-700 hover:bg-white "><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715 1.607-2.377 2.733-4.313 2.733C4.4 9.216 2.3 11.235 2.3 13.75c0 7.22 9 12 9 12s9-4.78 9-12Z"></path></svg></button></div></div><div class="flex flex-1 flex-col px-3 pb-2.5 pt-2"><h3 class="line-clamp-2 min-h-[2.2rem] text-[14px] font-semibold leading-[1.28] text-[#1F0954]" style="font-family: Georgia, serif;">Ultra México 2026: 7 y 8 de noviembre en el Estadio Banorte</h3><p class="mt-2 line-clamp-1 min-h-[0.95rem] text-[11px] font-medium leading-[1.35] text-[#240952]/70">7 nov 2026</p><p class="mt-1 line-clamp-1 min-h-[1rem] text-[11px] font-semibold leading-[1.3] text-[#1F0954]">Desde $1.8k</p></div></a></div></section></main></div></div><footer class="mt-12 bg-slate-900 text-slate-200 sm:mt-16"><div class="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-12"><div class="grid gap-10 md:grid-cols-2 lg:grid-cols-12"><div class="space-y-6 lg:col-span-4"><div><a class="inline-block" aria-label="Inicio — Boleto+" href="/"><img src="/logo_principal.jpg" alt="Boleto+" class="h-10 w-auto" width="192" height="67" decoding="async"></a><p class="mt-3 max-w-sm text-sm text-slate-300">Boleto+ Hoy es un resumen editorial con fines informativos: agenda de conciertos, festivales, deportes, cine y más, con la fecha y la sede de cada evento.</p><p class="mt-3 text-sm text-slate-400">Contacto: <a href="mailto:contacto@boletoplus.com.mx" class="text-slate-200 transition hover:text-white hover:underline">contacto@boletoplus.com.mx</a></p></div><form class="rounded-lg border border-slate-700 bg-slate-800/40 p-4 text-slate-200 "><h4 class="text-sm font-bold uppercase tracking-wider text-amber-300">Boleto+ al inbox</h4><p class="mt-1 text-xs text-slate-400">Recomendaciones curadas, preventas y los mejores eventos cerca de ti.</p><div class="mt-3 flex flex-col gap-2 sm:flex-row"><label class="sr-only" for="newsletter-email">Correo electrónico</label><input id="newsletter-email" type="email" required="" autocomplete="email" placeholder="tu@correo.com" class="w-full rounded-md border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-amber-300 focus:outline-none" value=""><button type="submit" class="rounded-md bg-amber-400 px-4 py-2 text-sm font-semibold text-slate-900 transition hover:bg-amber-300 disabled:opacity-50">Suscribirme</button></div><div class="mt-3 space-y-1 text-[11px] text-slate-400"><label class="flex items-start gap-2"><input type="checkbox" class="mt-0.5" required=""><span>Acepto el <a href="/aviso-privacidad-simplificado" class="underline hover:text-white">Aviso de Privacidad</a>.</span></label><label class="flex items-start gap-2"><input type="checkbox" class="mt-0.5" checked=""><span>Autorizo recibir comunicaciones de marketing (LFPDPPP Art. 8).</span></label></div></form></div><div class="lg:col-span-3"><div><h4 class="mb-3 text-xs font-bold uppercase tracking-wider text-amber-300">Experiencias</h4><ul class="space-y-2 text-[15px] sm:text-sm"><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/cdmx/conciertos">Conciertos</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/cdmx/teatro">Teatro</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/cdmx/cine">Cine</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/cdmx/restaurantes">Restaurantes</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/cdmx/festivales">Festivales/Ferias</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/cdmx/deportes">Deportes</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/cdmx/museos">Museos</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/guadalajara/educacion">Educación</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/cdmx/negocios">Negocios</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/cdmx/moda">Moda y Estilo de Vida</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/cdmx/libros">Libros</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/queretaro/exposiciones">Exposiciones</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/cdmx/fiesta">Fiestas y vida nocturna</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/cdmx/filmoteca">Filmoteca</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/cdmx/turismo">Turismo</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/cdmx/videojuegos">Videojuegos</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/cdmx/tecnologias">Tecnologías</a></li></ul></div></div><div class="lg:col-span-2"><div><h4 class="mb-3 text-xs font-bold uppercase tracking-wider text-amber-300">Ciudades</h4><ul class="space-y-2 text-[15px] sm:text-sm"><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/cdmx">CDMX</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/guadalajara">Guadalajara</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/queretaro">Querétaro</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/monterrey">Monterrey</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/puebla">Puebla</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/merida">Mérida</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/cancun">Cancún</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/oaxaca">Oaxaca</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/leon">León</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/tijuana">Tijuana</a></li></ul></div></div><div class="lg:col-span-3"><div><h4 class="mb-3 text-xs font-bold uppercase tracking-wider text-amber-300"><a class="transition hover:text-white hover:underline" href="/informacion">Información</a></h4><ul class="space-y-2 text-[15px] sm:text-sm"><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/hoy">Boleto+ Hoy (blog)</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/for-organizers#precios">Precios y comisiones</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/for-organizers">¿Eres organizador?</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/i">¿Eres influencer?</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/kit-de-medios">Kit para medios</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/unete-al-equipo">Únete al equipo</a></li><li class="border-t border-slate-800 pt-2.5 mt-1"><a class="text-slate-200 transition hover:text-white hover:underline" href="/terminos">Términos y Condiciones</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/terminos-usuarios">Términos de compra para usuarios</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/envios-y-devoluciones">Envíos y devoluciones</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/aviso-privacidad-simplificado">Aviso de privacidad</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/politica-de-cookies">Política de Cookies</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/legal/aviso-editorial">Aviso editorial</a></li><li><a class="text-slate-200 transition hover:text-white hover:underline" href="/atribuciones">Atribuciones</a></li><li><a href="mailto:legal@boletoplus.com.mx" rel="noreferrer noopener" class="text-slate-200 transition hover:text-white hover:underline">Solicitudes de retiro (LFDA)</a></li></ul></div></div></div></div><div class="border-t border-slate-800"><div class="border-t border-slate-800/60 bg-slate-950/40"><div class="mx-auto max-w-7xl px-4 py-3 sm:px-6"><p class="text-[11px] leading-relaxed text-slate-500"><span class="font-semibold text-slate-400">Las fotografías de contenido propio son propiedad de Boleto+</span> y se publican con fines informativos. Se autoriza su uso gratuito siempre que se cite la fuente y no se usen con fines comerciales sin autorización previa. Las imágenes de terceros mantienen la licencia de su autor original — <a class="text-amber-300 underline underline-offset-2" href="/atribuciones">ver todas las atribuciones</a>.</p></div></div><div class="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 py-5 text-sm md:flex-row md:gap-3 md:py-4"><p class="text-center text-slate-400 md:text-left">© 2026 BoletoPlus · Boleto+ Hoy es un resumen editorial con fines informativos. La información oficial pertenece a sus fuentes.</p><button type="button" class="text-[10px] text-slate-400 underline underline-offset-2 hover:text-slate-700">Administrar mis preferencias de cookies</button><div class="flex flex-col items-center gap-3 md:flex-row md:gap-4"><h4 class="text-xs font-bold uppercase tracking-wider text-amber-300">Síguenos</h4><div class="flex items-center gap-5"><a href="https://instagram.com/boletoplus" target="_blank" rel="noreferrer noopener" aria-label="Instagram" class="text-amber-300 transition hover:text-white"><svg class="h-5 w-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2.163c3.204 0 3.584.012 4.85.07 1.366.062 2.633.336 3.608 1.311.975.975 1.249 2.242 1.311 3.608.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.062 1.366-.336 2.633-1.311 3.608-.975.975-2.242 1.249-3.608 1.311-1.266.058-1.645.07-4.85.07-3.204 0-3.584-.012-4.849-.07-1.366-.062-2.633-.336-3.608-1.311-.975-.975-1.249-2.242-1.311-3.608-.058-1.265-.07-1.645-.07-4.849 0-3.204.012-3.584.07-4.849.062-1.366.336-2.633 1.311-3.608.975-.975 2.242-1.249 3.608-1.311 1.265-.058 1.645-.07 4.849-.07zm0-2.163c-3.259 0-3.667.014-4.947.072-1.281.058-2.157.27-2.914.572a4.94 4.94 0 00-1.812 1.812c-.302.757-.514 1.633-.572 2.914-.058 1.28-.072 1.688-.072 4.947s.014 3.667.072 4.947c.058 1.281.27 2.157.572 2.914a4.94 4.94 0 001.812 1.812c.757.302 1.633.514 2.914.572 1.28.058 1.688.072 4.947.072s3.667-.014 4.947-.072c1.281-.058 2.157-.27 2.914-.572a4.94 4.94 0 001.812-1.812c.302-.757.514-1.633.572-2.914.058-1.28.072-1.688.072-4.947s-.014-3.667-.072-4.947c-.058-1.281-.27-2.157-.572-2.914a4.94 4.94 0 00-1.812-1.812c-.757-.302-1.633-.514-2.914-.572-1.28-.058-1.688-.072-4.949-.072zm0 5.838a6.162 6.162 0 100-12.324 0 6.162 6.162 0 0012.324 0zM12 16a4 4 0 11-8 0 4 4 0 018 0zm6.406-11.845a1.44 1.44 0 100-2.881 0 1.44 1.44 0 002.881 0z"></path></svg></a><a href="https://tiktok.com/@boletoplus" target="_blank" rel="noreferrer noopener" aria-label="TikTok" class="text-amber-300 transition hover:text-white"><svg class="h-5 w-5" fill="currentColor" viewBox="0 0 24 24"><path d="M19.59 6.69a4.83 4.83 0 01-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 01-5.2 1.74 2.89 2.89 0 012.31-4.64 2.89 2.89 0 014.6-1.66 2.86 2.86 0 01.59-1.4V6.65a4.83 4.83 0 003.92.04z"></path></svg></a><a href="https://youtube.com/@boletoplus" target="_blank" rel="noreferrer noopener" aria-label="YouTube" class="text-amber-300 transition hover:text-white"><svg class="h-5 w-5" fill="currentColor" viewBox="0 0 24 24"><path d="M23.498 6.186a3.016 3.016 0 00-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 002.502 6.186C2 8.07 2 12 2 12s0 3.93.502 5.814a3.016 3.016 0 002.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 002.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"></path></svg></a><a href="https://linkedin.com/company/boletoplus" target="_blank" rel="noreferrer noopener" aria-label="LinkedIn" class="text-amber-300 transition hover:text-white"><svg class="h-5 w-5" fill="currentColor" viewBox="0 0 24 24"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.063 2.063 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"></path></svg></a><a href="https://facebook.com/boletoplus" target="_blank" rel="noreferrer noopener" aria-label="Facebook" class="text-amber-300 transition hover:text-white"><svg class="h-5 w-5" fill="currentColor" viewBox="0 0 24 24"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"></path></svg></a><a href="https://twitter.com/boletoplus" target="_blank" rel="noreferrer noopener" aria-label="Twitter / X" class="text-amber-300 transition hover:text-white"><svg class="h-5 w-5" fill="currentColor" viewBox="0 0 24 24"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"></path></svg></a></div></div></div></div></footer><div role="dialog" aria-label="Aviso de cookies" aria-describedby="cookie-banner-text" class="cookie-banner-bar pointer-events-none fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom,0px))] z-50 border-t border-slate-200 bg-white shadow-[0_-4px_12px_rgba(0,0,0,0.08)] md:bottom-0" style="padding-bottom: env(safe-area-inset-bottom, 0px);"><div class="pointer-events-auto mx-auto flex max-w-6xl flex-col gap-2 px-4 py-2 text-xs text-slate-700 md:flex-row md:flex-nowrap md:items-center md:gap-x-3 md:px-6"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-cookie hidden h-4 w-4 flex-shrink-0 text-amber-500 md:block" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5"></path><path d="M8.5 8.5v.01"></path><path d="M16 15.5v.01"></path><path d="M12 12v.01"></path><path d="M11 17v.01"></path><path d="M7 14v.01"></path></svg><div id="cookie-banner-text" class="w-full space-y-1 leading-tight md:w-auto md:flex-1"><label class="flex items-start gap-2"><input type="checkbox" class="mt-0.5 h-3.5 w-3.5 flex-shrink-0 rounded border-slate-300"><span><strong>Cookies:</strong> esenciales activas; analítica opcional.</span></label><label class="flex items-start gap-2"><input type="checkbox" class="mt-0.5 h-3.5 w-3.5 flex-shrink-0 rounded border-slate-300"><span><strong>Términos:</strong> acepto los Términos de uso y Cookies.</span></label><label class="flex items-start gap-2"><input type="checkbox" class="mt-0.5 h-3.5 w-3.5 flex-shrink-0 rounded border-slate-300"><span><strong>Promociones:</strong> acepto recibir ofertas y recomendaciones.</span></label></div><div class="flex w-full items-center justify-end gap-2 md:w-auto"><button type="button" class="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings2 h-3.5 w-3.5" aria-hidden="true"><path d="M20 7h-9"></path><path d="M14 17H5"></path><circle cx="17" cy="17" r="3"></circle><circle cx="7" cy="7" r="3"></circle></svg>Personalizar</button><button type="button" class="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50">Rechazar</button><button type="button" class="rounded-full bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-700 disabled:opacity-50">Aceptar todo</button></div></div></div></div>
+    <!-- Splash skeleton (replaced by React on hydration). -->
+    <noscript>
+      <div
+        style="
+          padding: 24px;
+          text-align: center;
+          font-family: system-ui, sans-serif;
+        "
+      >
+        Boleto+ requiere JavaScript habilitado para funcionar.
+      </div>
+    </noscript>
+    
+  
+
+</body></html>

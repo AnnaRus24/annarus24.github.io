@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+
+    <!-- MOBILE-FIRST VIEWPORT (Boleto+ rule 24.2) -->
+    <!-- viewport-fit=cover → permite extender contenido bajo el notch (iOS). -->
+    <!-- maximum-scale=5 → permite zoom de accesibilidad (WCAG), sin 300% absurdo. -->
+    <!-- NO user-scalable=no → rompe WCAG. -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5"
+    />
+
+    <!-- La aplicacion completa es web: no hay app movil ni de escritorio
+         (orden del operador, 2026-11-13: "esta aplicacion no existe").
+         Sin manifest, sin metas de app instalable y sin deep links: el
+         navegador no ofrece instalar el sitio ni dispara
+         `beforeinstallprompt`. El service worker SE QUEDA (push de /me/push,
+         cache de /api/v1/tickets/me y anti-SW-viejo). -->
+    <meta name="theme-color" content="#0F172A" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0F172A" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="format-detection" content="telephone=no" />
+
+    <!-- Icons (favicon del sitio web) -->
+    <link rel="icon" href="/favicon-v5.ico" sizes="any" />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="32x32"
+      href="/favicon-32-v5.png"
+    />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="192x192"
+      href="/favicon-192-v5.png"
+    />
+
+    <!-- Preconnect to API origin for faster TTFB on first nav (rule 24.6) -->
+    <link rel="preconnect" href="/" crossorigin />
+
+    <!-- Google Analytics 4 — snippet canónico de Google
+         (https://developers.google.com/tag-platform/gtagjs/install).
+         El ID se inyecta desde VITE_GA_MEASUREMENT_ID en build time (ver
+         apps/web/vite-env.d.ts y scripts/deploy-web.sh). Hardcoded como
+         fallback de seguridad: si falla el build-time injection, GA sigue
+         cargando con el ID real. Sincronizar con .env si cambia. -->
+    <script>
+      // Build-time replacement del ID (Vite procesa G-FK3WP9J843 durante build).
+      // Si el placeholder sigue literal aquí, significa que VITE_GA_MEASUREMENT_ID
+      // no estaba definido en build → GA no carga y tenemos un bug visible.
+      window.__GA_MEASUREMENT_ID__ = 'G-FK3WP9J843';
+    </script>
+    <script>
+      // GA DESPUÉS del load, no en el head.
+      //
+      // MEDIDO EL 2026-11-20 (operador: "Tarda mucho artículos al abrirse"):
+      // gtag/js son ~535 KB y en la primera visita competían por el ancho de
+      // banda contra el bundle de la app, que es lo que la persona está
+      // esperando. En Slow 4G el `<script async>` del head se quedaba ~2.7 s
+      // de la tubería. Los comandos `gtag()` de abajo hacen cola en
+      // `dataLayer` y gtag/js los procesa cuando llegue: medir 2 s tarde no
+      // pierde ninguna sesión.
+      (function () {
+        function cargarGa() {
+          // Guarda contra el doble script: el tag puede venir YA en el HTML
+          // (una captura del prerender que alcanzó a ejecutar el loader).
+          if (document.querySelector('script[src*="googletagmanager.com/gtag/js"]')) return;
+          var s = document.createElement('script');
+          s.async = true;
+          s.src = 'https://www.googletagmanager.com/gtag/js?id=' + window.__GA_MEASUREMENT_ID__;
+          document.head.appendChild(s);
+        }
+        if (document.readyState === 'complete') {
+          setTimeout(cargarGa, 0);
+        } else {
+          window.addEventListener('load', function () { setTimeout(cargarGa, 0); });
+        }
+      })();
+    </script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){ dataLayer.push(arguments); }
+      gtag('js', new Date());
+      gtag('config', 'G-FK3WP9J843', {
+        /**
+         * MEDIDO el 2026-10-27 (operador): *"El GA4 que ves es tuyo: 5,523
+         * pageviews de /admin, /login y /preview contra 1,747 de contenido en
+         * 36 días"*.
+         *
+         * Con `send_page_view` en `true` (el default) GA manda un page_view
+         * por CADA ruta, incluidas las del CMS y las de la aplicación: el
+         * tráfico de contenido quedaba diluido en el ruido de las pantallas
+         * internas.
+         *
+         * Por eso el page_view lo manda la app (`lib/ga.ts`), y solo para las
+         * rutas públicas: la decisión de qué se mide vive en un solo lugar y
+         * se puede cambiar sin tocar este snippet.
+         */
+        send_page_view: false,
+        // Custom dimensions para métricas mobile (Boleto+ rule 24.14)
+        custom_map: {
+          dimension1: 'device_type',
+          dimension2: 'network_type',
+          dimension3: 'viewport_width',
+          dimension4: 'is_pwa',
+          // Dimensiones de CONTENIDO. El operador debe crear estas 4
+          // dimensiones en la propiedad GA4 (G-FK3WP9J843) con los
+          // nombres EXACTOS `content_type`, `content_city`,
+          // `content_category`, `content_route` — ver
+          // docs/ga4-medicion.md. Si la dimensión no existe en la propiedad,
+          // GA4 ignora el valor (no rompe nada, pero no se ve en los
+          // informes).
+          dimension5: 'content_type',
+          dimension6: 'content_city',
+          dimension7: 'content_category',
+          dimension8: 'content_route',
+        },
+      });
+    </script>
+
+    <!-- Ticketmaster — programa de afiliados (Impact Radius).
+         MEDIDO el 2026-10-26: el verificador de Ticketmaster pide el script en el
+         <head> de la home POR EL HTML CRUDO (no ejecuta JS), asi que va aqui y
+         no en un componente React. Impact ID: P-A8048925-5760-4084-bb2a-8b5ea9e4c2211.
+         Verificacion de propiedad del sitio (2026-11-13): Impact la revisa
+         tambien por HTML crudo, asi que la etiqueta va aqui, no en React.
+         El snippet va verbatim (lo genero Ticketmaster): 'transformLinks' anade el
+         parametro de afiliado a los enlaces de Ticketmaster y 'trackImpression'
+         registra la visita. Si se edita a mano, se rompe la verificacion. -->
+    <!-- MEDIDO el 2026-11-16: el head lleva UN SOLO meta de verificacion.
+         Impact REGENERA el token en cada reintento del alta (0aa1b3ec ->
+         e83bdf43 -> c0111d0f) y verifica contra el que esta en pantalla.
+         Los tokens viejos ACUMULADOS se quedan en el git history; con mas de
+         uno en el head la verificacion FALLA (el verificador toma el primero
+         y no el suyo). Si el panel da un token nuevo, se REEMPLAZA este, no se
+         agrega. Token vigente: el de la pantalla de Fever. -->
+    <meta name="impact-site-verification" value="c0111d0f-6fb3-48bd-bec0-53ab15ff127a" />
+    <script type="text/javascript">(function(i,m,p,a,c,t){c.ire_o=p;c[p]=c[p]||function(){(c[p].a=c[p].a||[]).push(arguments)};t=a.createElement(m);var z=a.getElementsByTagName(m)[0];t.async=1;t.src=i;z.parentNode.insertBefore(t,z)})('https://utt.impactcdn.com/P-A8048925-5760-4084-bb2a-8b5ea9e4c2211.js','script','impactStat',document,window);impactStat('transformLinks');impactStat('trackImpression');</script>
+
+    <!-- TravelPayouts Drive — programa de afiliados (viajes) — MEDIDO el 2026-11-18.
+         El snippet del panel del operador (app.travelpayouts.com → Programs 183 →
+         About → "Install Drive manually") es este, con su atributo `nowprocket`
+         (exclusión de Rocket Loader) y su `data-cmp-ab="2"`: va VERBATIM.
+         Lo que cambia es el DOMINIO: el panel da
+         `https://emridtdo.com/NjAyOTk1.js?s1=602995` y ese dominio NO EXISTE —
+         MEDIDO: NXDOMAIN en el resolver local y en Google DoH y Cloudflare DoH
+         (`Status:3`), o sea que el script NO cargaría nunca y Drive no mediría nada.
+         El propio bundle publico de TravelPayouts
+         (app.travelpayouts.com/assets/index-C_fQ_E1B.js) arma el snippet como
+         `https://${scriptDomain||"emrld.cc"}/<b64(id)>.js?t=<id>`: el dominio de la
+         cuenta cae a "emrld.cc" y el parametro es `t`. MEDIDO con nuestro id
+         (602995 → base64 "NjAyOTk1"):
+           · https://emrld.cc/NjAyOTk1.js?t=602995  → 200, 3870 B, text/javascript
+           · https://emrld.cc/chunk.Bbe0Jsrr.js      → 200, 202 KB (el módulo que
+             reescribe los enlaces de TP con la comisión)
+           · https://emrld.cc/NjAyOTk1.js?s1=602995 → 403 (AccessDenied: el bucket
+             exige `t`)
+         OJO: el script borra el `href` de los enlaces hacia dominios de
+         TravelPayouts (tp.media, tp.st, tpo.*, tpk.*, tpx.*, tpm.*) hasta que el
+         módulo los reescribe: si el módulo no carga, esos enlaces quedan vacíos.
+         Hoy el sitio no tiene enlaces de TravelPayouts, así que no hay riesgo.
+         Va en el head CRUDO (el panel lo pide en todas las páginas) y el deploy
+         lo inyecta también en los HTML prerenderizados que conserva. -->
+    <script nowprocket data-noptimize="1" data-cfasync="false" data-wpfc-render="false" seraph-accel-crit="1" data-no-defer="1" data-cmp-ab="2">(function () {var script = document.createElement("script");script.async = 1;script.setAttribute("data-cmp-ab","2");script.src = 'https://emrld.cc/NjAyOTk1.js?t=602995';document.head.appendChild(script);})();</script>
+
+    <!-- Inter Variable font — regla 24.6 (mejor LCP y consistencia cross-device). -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="preload"
+      as="style"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+    />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      media="print"
+      onload="this.media='all'"
+    />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      />
+    </noscript>
+
+    <!-- Open Graph + Twitter for shared event links -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Boleto+" />
+    <meta property="og:locale" content="es_MX" />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <!--
+      Imagen por defecto de compartir: 1200x1200 con el isotipo de Boleto+.
+      Se genera con scripts/gen-share-og.sh; si cambias el logo, corre ese
+      script. NO edites a mano el archivo, y si cambias el lienzo actualiza
+      tambien width/height aqui y en prerender.ts (PREVIEW_IMAGE_WIDTH/HEIGHT):
+      las tres rutas de og:image tienen que decir lo mismo, o las apps
+      dimensionan la burbuja con medidas que no son las de la imagen.
+
+      POR QUE ESTA AQUI Y NO SOLO EN SEOHead: SEOHead corre en el cliente React,
+      y los consumidores de og:image NO ejecutan JS. WhatsApp, Slack, X,
+      Facebook e iMessage leen el HTML crudo que devuelve el servidor.
+
+      Ademas el prerender solo cubre los N articulos mas recientes
+      (apps/web/scripts/prerender.mjs), asi que el resto de las URLs servian el
+      `index.html` de la SPA, que no traia ninguna imagen: la tarjeta de
+      compartir salia sin logo y sin foto. Esta linea es el piso garantizado.
+
+      Cuadrada a proposito: las apps muestran la previsualizacion como thumbnail
+      cuadrado recortando los lados de una imagen ancha, y con 1200x630 el
+      recorte se comia el logo.
+
+      EL `?v=` NO ES ADORNITO (MEDIDO el 2026-11-04): WhatsApp, Telegram y
+      Facebook cachean la imagen POR SU URL. El archivo cambio de contenido
+      varias veces sin que cambiara la URL, y la app se quedo con su copia
+      vieja para siempre: por eso el operador reportaba "otra vez que no
+      aparece el logo" aunque el servidor sirviera bien la imagen. La version
+      es el sha256 del contenido de la tarjeta y la pone
+      `scripts/gen-share-og.sh` al regenerarla: no depende de que alguien se
+      acuerde. El valor vive en packages/api-types/src/tarjeta-marca.ts (el unico
+      lugar) y hay un test de espejo que falla si esta linea se queda atras.
+    -->
+    <meta property="og:image" content="https://boletoplus.com.mx/brand/share-og.jpg?v=c1694d87b2b0" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="1200" />
+    <meta property="og:image:alt" content="Boleto+" />
+    <meta name="twitter:image" content="https://boletoplus.com.mx/brand/share-og.jpg?v=c1694d87b2b0" />
+    <meta name="twitter:image:alt" content="Boleto+" />
+
+    <!-- Critical inlined CSS: minimal reset + safe-area vars + theme color
+         applied before the bundle paints so we avoid FOUC + layout shift.
+         BUILD_ID: 2026-10-27T18:14-ga4-content-dims - GA4 dimension5..8
+         Update detection: app/lib/sw-refresh.ts auto-reloads on new SW. -->
+    <script>
+      // FORCE-REFRESH: si hay un SW viejo, desregistrarlo y recargar.
+      // Se ejecuta antes de cualquier otro código para máxima efectividad.
+      // Bug fix: el check original solo disparaba si sw.scriptURL cambiaba.
+      // Pero vite-plugin-pwa regenera /sw.js cada build, asi que el URL
+      // queda IGUAL y el check nunca disparaba. Ahora verificamos el
+      // contenido del SW via fetch + comparacion de la constante SW_BUILD.
+      if ('serviceWorker' in navigator) {
+        (async () => {
+          try {
+            const reg = await navigator.serviceWorker.getRegistration();
+            if (reg && reg.active) {
+              // Lee el SW activo via fetch (texto de /sw.js) y extrae la
+              // version embebida. Si no se puede leer, asume version vieja.
+              let activeVersion = null;
+              try {
+                const swText = await fetch(reg.active.scriptURL, { cache: 'no-store' }).then((r) => r.text());
+                const m = swText.match(/\[boletoplus SW\]\s*([\w.\-:]+)/);
+                if (m) activeVersion = m[1];
+              } catch (_) {
+                // SW podría estar en proceso de activacion — no pasa nada,
+                // se actualizara cuando termine.
+              }
+              // La version esperada viene inyectada por vite-plugin-pwa en
+              // el HTML (un meta tag). Comparamos.
+              const expected = document
+                .querySelector('meta[name="sw-build"]')
+                ?.getAttribute('content');
+              if (activeVersion && expected && activeVersion !== expected) {
+                console.log('[bp] SW viejo detectado:', activeVersion, 'vs', expected);
+                await reg.unregister();
+                if ('caches' in window) {
+                  const keys = await caches.keys();
+                  await Promise.all(keys.map((k) => caches.delete(k)));
+                }
+                window.location.reload();
+              }
+            }
+          } catch (e) {
+            console.warn('[bp] SW check failed:', e);
+          }
+        })();
+      }
+    </script>
+    <meta name="sw-build" content="v1.8.0-2026-12-07T22:17:47" />
+    <!--
+      EL ANUNCIO NO SALE EN LA PRIMERA VISITA (operador, 2026-11-17):
+      "cuando entren nuevos usuarios la primera vez quiero que no aparezca
+      anuncio de plata, sino para siguientes navegaciones y experiencias".
+
+      Se decide AQUÍ, en el head y ANTES de la primera pintura, por dos
+      motivos que solo se cumplen en este punto:
+        1. un usuario NUEVO no ve el anuncio ni un destello (el CSS de abajo
+           lo oculta y el HTML prerenderizado ya llega con la regla);
+        2. uno que YA nos conoce lo ve desde el primer momento, sin salto de
+           layout al hidratar (si la decisión fuera de React, el anuncio
+           aparecería después y empujaría la página hacia abajo).
+
+      `bp-ya-vistamos` = este visitante ya nos conocía antes de esta carga.
+      `bp-anuncio-visible` = lo pone el componente cuando el visitante navega
+      dentro del sitio (la segunda vez que se ve la home en esta carga).
+    -->
+    <script>
+      try {
+        if (localStorage.getItem('bp-visita')) {
+          document.documentElement.classList.add('bp-ya-vistamos');
+        } else {
+          localStorage.setItem('bp-visita', '1');
+        }
+      } catch (e) {
+        /* Modo privado / sin localStorage: el anuncio se muestra siempre. */
+      }
+    </script>
+    <style>
+      :root {
+        --sat: env(safe-area-inset-top, 0px);
+        --sab: env(safe-area-inset-bottom, 0px);
+        --sal: env(safe-area-inset-left, 0px);
+        --sar: env(safe-area-inset-right, 0px);
+        --bg: #ffffff;
+        --fg: #0f172a;
+        --brand: #0f172a;
+        --brand-accent: #f59e0b;
+      }
+      html {
+        -webkit-text-size-adjust: 100%;
+        -moz-text-size-adjust: 100%;
+             text-size-adjust: 100%;
+        background: var(--bg);
+        color: var(--fg);
+      }
+      body {
+        margin: 0;
+        font-family:
+          ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+          'Helvetica Neue', Arial, sans-serif;
+        background: var(--bg);
+        color: var(--fg);
+        min-height: 100vh;
+        min-height: 100dvh;
+        overflow-x: hidden;
+        /* iOS Safari rule 24.9: global touch-action to remove 300ms tap delay. */
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+      }
+      #root {
+        min-height: 100vh;
+        min-height: 100dvh;
+      }
+      /* Skeleton screen shown until React mounts (rule 24.11: never spinners
+         largos; skeletons que muestren la estructura mientras carga). */
+      /* MEDIDO el 2026-10-17: el splash tapaba el header estatico del shell
+         (z-index 9999 sobre inset:0), asi que la pagina se veía igual de
+         vacia: con el splash encima no se veía ni el logo. Ahora arranca DEBAJO
+         del header —el alto del header en movil es 2.5rem de logo + 0.5rem de
+         padding x2 + 1px de borde = 4.5rem— y el skeleton sigue ocupando el
+         resto, que es lo que hace de splash. */
+      .app-skeleton {
+        position: fixed;
+        inset: 0;
+        top: 4.5rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--bg);
+        z-index: 9999;
+      }
+      @media (min-width: 640px) {
+        .app-skeleton {
+          top: 5.125rem;
+        }
+      }
+      @media (min-width: 1024px) {
+        .app-skeleton {
+          top: 5.5rem;
+        }
+      }
+      .app-skeleton-mark {
+        width: 56px;
+        height: 56px;
+        border-radius: 14px;
+        background: linear-gradient(
+          135deg,
+          var(--brand) 0%,
+          #1e293b 50%,
+          var(--brand-accent) 100%
+        );
+        opacity: 0.85;
+        animation: bp-pulse 1.4s ease-in-out infinite;
+      }
+      @keyframes bp-pulse {
+        0%,
+        100% {
+          transform: scale(1);
+          opacity: 0.85;
+        }
+        50% {
+          transform: scale(0.92);
+          opacity: 0.55;
+        }
+}
+
+    /* Header estatico del shell (ver el bloque dentro de #root).
+       MEDIDO el 2026-10-17: sin esto, toda ruta de la SPA servida como shell
+       —cualquier articulo sin prerender— se veia sin logo hasta que cargaba el
+       JS. Copia el alto y los colores de `Header.tsx` para que no haya salto. */
+    .bp-shell-header {
+      position: sticky;
+      top: 0;
+      /* Por encima del splash (9999): el logo es justo lo que el operador
+         complained que no aparecia. */
+      z-index: 10000;
+      display: flex;
+      width: 100%;
+      align-items: center;
+      gap: 0.5rem;
+      box-sizing: border-box;
+      padding: 0.5rem 1rem;
+      border-bottom: 1px solid #e2e8f0;
+      background: #fff;
+      font-family:
+        Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
+        sans-serif;
+    }
+    .bp-shell-logo {
+      display: flex;
+      flex-shrink: 0;
+      align-items: center;
+      text-decoration: none;
+    }
+    .bp-shell-logo img {
+      height: 2.5rem;
+      width: auto;
+    }
+    @media (min-width: 640px) {
+      .bp-shell-header {
+        padding: 0.625rem 1rem;
+      }
+      .bp-shell-logo img {
+        height: 3rem;
+      }
+    }
+    @media (min-width: 1024px) {
+      .bp-shell-logo img {
+        height: 4rem;
+      }
+    }
+      .bp-shell-spacer {
+        flex: 1;
+      }
+      /* El anuncio de Plata Cards: oculto hasta que el visitante ya nos
+         conocía (`.bp-ya-vistamos`, lo pone el script del head) o hasta que
+         navega dentro del sitio (`.bp-anuncio-visible`, lo pone el
+         componente). Sin esta regla el anuncio sale en la primera visita,
+         que es justo lo que pidió el operador. */
+      #plata-banner-carousel {
+        display: none;
+      }
+      .bp-ya-vistamos #plata-banner-carousel,
+      .bp-anuncio-visible #plata-banner-carousel {
+        display: block;
+      }
+
+    .bp-shell-burger {
+      display: flex;
+      height: 2.75rem;
+      width: 2.75rem;
+      flex-shrink: 0;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.3125rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 9999px;
+      background: #fff;
+    }
+    .bp-shell-burger span {
+      display: block;
+      height: 2px;
+      width: 1.125rem;
+      border-radius: 2px;
+      background: #0f172a;
+    }
+
+    </style>
+    <title>Boleto+ — Tu entrada a 4 mundos</title>
+    <script type="module" crossorigin src="/assets/index-C_fQ_E1B.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/vendor-DxjgQgXm.js">
+    <link rel="modulepreload" crossorigin href="/assets/react-Dveocc_N.js">
+    <link rel="modulepreload" crossorigin href="/assets/router-BtTEjaV7.js">
+    <link rel="modulepreload" crossorigin href="/assets/icons-CUyPc2uu.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-DpxMuN_J.css">
+  <script id="vite-plugin-pwa:register-sw" src="/registerSW.js"></script></head>
+  <body>
+    <div id="root">
+      <!-- Header estatico del SHELL.
+        MEDIDO el 2026-10-17 (operador, articulo recien publicado): ese articulo
+        no tenia HTML prerenderizado (se publico despues del ultimo prerender
+        completo), asi que nginx le servia ESTE shell: un `#root` vacio. Hasta
+        que carga el JS —con datos o en red lenta— la pagina se ve sin logo,
+        sin header y sin menu, que es justo "se desconfiguro el enlace".
+
+        Este markup replica `Header.tsx` (mismos colores, mismo alto, mismo
+        logo) para que la aparicion sea la misma con o sin JS. React lo
+        reemplaza al montar: `createRoot(#root).render()` limpia el contenedor.
+        Es `aria-hidden` a proposito: mientras exista, el header real es el unico
+        que un lector de pantalla debe leer. -->
+      <div class="bp-shell-header" aria-hidden="true">
+        <a href="/" class="bp-shell-logo">
+          <img
+            src="/logo_principal.jpg"
+            alt=""
+            width="192"
+            height="67"
+            style="height: 2.5rem; width: auto;"
+          />
+        </a>
+        <span class="bp-shell-spacer"></span>
+        <span class="bp-shell-burger" aria-hidden="true">
+          <span></span><span></span><span></span>
+        </span>
+      </div>
+    </div>
+    <!-- Splash skeleton (replaced by React on hydration). -->
+    <noscript>
+      <div
+        style="
+          padding: 24px;
+          text-align: center;
+          font-family: system-ui, sans-serif;
+        "
+      >
+        Boleto+ requiere JavaScript habilitado para funcionar.
+      </div>
+    </noscript>
+    <div class="app-skeleton" aria-hidden="true">
+      <div class="app-skeleton-mark"></div>
+    </div>
+  </body>
+</html>

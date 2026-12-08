@@ -1,0 +1,1 @@
+import{r as o}from"./react-Dveocc_N.js";import{l as a,a4 as s,a5 as t}from"./index-C_fQ_E1B.js";import{u}from"./router-BtTEjaV7.js";function m(){const{user:r}=a(),e=u();o.useEffect(()=>{r&&s(r.role)&&e(t,{replace:!0})},[r,e])}export{m as u};
