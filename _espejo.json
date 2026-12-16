@@ -1,9 +1,9 @@
 {
-  "generado_en": "2026-12-16T06:47:41.268Z",
+  "generado_en": "2026-12-16T07:01:21.817Z",
   "origen": "/var/www/boletoplus",
   "paginas_html": 1048,
-  "archivos_media": 1162,
+  "archivos_media": 1138,
   "media_omitida_por_tamano": 0,
-  "bytes_media": 297329171,
-  "build": "202612160645"
+  "bytes_media": 294411321,
+  "build": "202612160658"
 }
